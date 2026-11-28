@@ -1,78 +1,191 @@
-# PC Kontrol Merkezi — Faz 1–6 ve Windows uygulaması
+# PC Kontrol Merkezi
 
-Windows için FastAPI kontrol sunucusu, tek kullanımlık cihaz eşleştirmesi, ayrı yetkili WebSocket kanalları ve mobil öncelikli PWA arayüzü.
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
+![Android](https://img.shields.io/badge/Android-Capacitor%207-3DDC84?logo=android&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-System%20Tray%20%7C%20EXE-0078D4?logo=windows&logoColor=white)
+[![Android APK](https://github.com/efeyigitaltun/pc-deck/actions/workflows/build-apk.yml/badge.svg)](https://github.com/efeyigitaltun/pc-deck/actions/workflows/build-apk.yml)
 
-## Gereksinimler
+Windows bilgisayarınızı Android telefon veya mobil tarayıcı üzerinden kontrol edin. PC tarafındaki FastAPI servisi uygulama başlatma, medya ve sistem tuşları, touchpad, canlı ekran aktarımı ve zamanlayıcı özelliklerini sunar. Android uygulaması Capacitor tabanlıdır; web arayüzü ayrıca PWA olarak kullanılabilir.
 
-- Windows 10/11
-- Python 3.11 veya üzeri
-- Telefon ve bilgisayar aynı yerel Wi-Fi ağında (LAN üzerinden bağlantı için)
+## Özellikler
 
-## İlk kurulum (PowerShell)
+### Stream Deck
 
-Proje klasöründe:
+- Uygulamaları, medya kontrollerini ve özel eylemleri hızlı tuşlarla çalıştırın.
+- Dikey görünümü ve beş sütunlu **Yatay Tam Ekran (Hardware Deck)** modunu kullanın. Tam ekranda satır sayısı tuş sayısına göre ayarlanır; boş satır bırakılmaz.
+- Marka logoları ve ses/oynatma simgeleri kutu içinde ölçeklenip ortalanır.
+- Android'de tam ekran geçişi ekran yönünü yataya alır ve sistem çubuklarını gizler. Sistem çubukları kenardan kaydırmayla geçici olarak gösterilebilir.
+- Uygun kullanım sırasında Android ekranının kapanmaması için native eklenti `FLAG_KEEP_SCREEN_ON` bayrağını yönetir.
+
+### Canlı Ekran ve uzaktan kontrol
+
+- Windows monitörünü ayrı, yetkilendirilmiş WebSocket kanalı üzerinden JPEG kareleriyle aktarır. `simplejpeg` ve NumPy kullanılabiliyorsa hızlı JPEG kodlama yolu, aksi durumda Pillow yedeği kullanılır.
+- Kalite profilleri, kare onayı (ACK), imleç bindirmesi ve monitör seçimi bulunur. Yatay tam ekran görünümünde dokunma koordinatları seçili monitöre eşlenir.
+- Canlı Ekran klavye paneli metin, özel tuş ve `Ctrl+C` / `Ctrl+V` kısayolları gönderir. Windows `SendInput` ve UTF-16 Unicode girişi Türkçe karakterleri destekler.
+- Hızlı tuşlar Android ekran klavyesinin odağını değiştirmez. `Backspace` ve yön tuşlarını basılı tutunca ilk gönderimden yaklaşık 400 ms sonra, yaklaşık 75 ms aralıklarla tekrar gönderir; bırakma veya iptal olaylarında tekrar durur.
+
+### Bağlantı ve masaüstü deneyimi
+
+- PC keşfi UDP `45890` üzerinden yayın ve sorgu/yanıt kullanır. WSL/Hyper-V ağı olarak sık görülen `172.16.0.0/12` aralığı, normal LAN adreslerine göre daha düşük önceliklidir.
+- Windows tarafında konsol penceresi açmadan çalışan System Tray uygulaması `PCKontrolMerkezi.exe` üretilebilir. Tepsi menüsü PC adresini gösterir, eşleştirme kodunu kopyalar, tarayıcıyı açar veya uygulamadan çıkar.
+- Cihaz eşleştirmesi tek kullanımlık 6 haneli kodla yapılır; sonraki bağlantılarda cihaza özel token kullanılır.
+- Manifest ve Service Worker ile PWA kurulumu desteklenir. Telefonda LAN IP'sine düz HTTP bağlantısı çalışır; tarayıcı güvenlik kuralları nedeniyle PWA kurulumu, Service Worker ve Wake Lock için HTTPS gerekir (`localhost` güvenli bağlam sayılır).
+
+## Hızlı Kurulum (Son Kullanıcı)
+
+### Windows PC
+
+1. Hazır `PCKontrolMerkezi.exe` dosyasını çalıştırın. Kaynak koddan üretmek için [Windows derleme](#windows-exe-derlemesi) bölümüne bakın.
+2. Windows Güvenlik Duvarı izin isterse **Özel ağlar** için erişime izin verin. Telefon ve PC aynı yerel ağa bağlanacaksa TCP `8000` ve UDP `45890` trafiği açık olmalıdır.
+3. Sistem tepsisindeki PC Kontrol Merkezi simgesinden eşleştirme kodunu görüntüleyin veya **Eşleştirme Kodunu Kopyala** seçeneğini kullanın.
+
+### Android telefon
+
+1. [GitHub Actions — Build Android APK](https://github.com/efeyigitaltun/pc-deck/actions/workflows/build-apk.yml) sayfasında son başarılı çalıştırmayı açın. Henüz bir çalıştırma yoksa **Run workflow** ile başlatın.
+2. **Artifacts** bölümündeki `PCKontrolMerkezi-debug.apk` öğesini indirin. GitHub Artifact indirmesi ZIP biçimindedir; ZIP'i açıp içindeki APK dosyasını çıkarın.
+3. APK'yı telefona aktarın, istenirse bu kaynaktan uygulama yükleme izni verin ve APK'yı kurun.
+4. Uygulamayı açıp aynı ağdaki PC'yi seçin. Tepsi menüsündeki tek kullanımlık 6 haneli kodu girerek eşleştirin.
+
+> APK artifact'leri GitHub Actions tarafından 14 gün saklanır. Süresi dolmuşsa workflow'u yeniden çalıştırın.
+
+## Proje Yapısı
+
+```text
+pc-deck/
+├── backend/
+│   ├── auth.py                 # Eşleştirme ve cihaz yetkilendirmesi
+│   ├── deck_config.py          # Deck yapılandırması
+│   ├── discovery.py            # UDP ağ keşfi
+│   ├── input_control.py        # Windows SendInput ve klavye/fare
+│   ├── main.py                 # FastAPI, HTTP ve WebSocket uçları
+│   ├── paths.py                # Kaynak/paket çalışma yolları
+│   ├── screen_stream.py        # Monitör yakalama ve JPEG akışı
+│   ├── system_control.py       # Windows uygulama ve sistem eylemleri
+│   ├── timer_manager.py        # Kapatma zamanlayıcısı
+│   └── tray_app.py             # Konsolsuz Windows tepsi uygulaması
+├── frontend/
+│   ├── assets/icons/           # Yerel marka ve uygulama SVG'leri
+│   ├── app.js                  # PWA arayüzü ve etkileşimler
+│   ├── index.html
+│   ├── manifest.json
+│   ├── style.css
+│   └── sw.js                  # Service Worker / uygulama kabuğu önbelleği
+├── mobile/
+│   ├── android/
+│   │   ├── app/src/main/AndroidManifest.xml
+│   │   └── app/src/main/java/com/pcdeck/kontrol/
+│   │       ├── MainActivity.java
+│   │       └── PcDeckNativePlugin.java
+│   ├── scripts/sync-web.mjs    # Frontend'i Capacitor web dizinine eşitler
+│   ├── src/capacitor-bridge.js
+│   └── package.json
+├── tests/
+│   ├── test_deck_api.py
+│   ├── test_deck_config.py
+│   ├── test_discovery.py
+│   ├── test_frontend_contract.py
+│   ├── test_input_control.py
+│   ├── test_paths.py
+│   ├── test_screen_api.py
+│   ├── test_screen_geometry.js
+│   ├── test_screen_stream.py
+│   ├── test_system_control.py
+│   ├── test_timer_manager.py
+│   ├── test_tray_app.py
+│   └── test_ws_protocol.py
+├── .github/workflows/build-apk.yml
+├── build_exe.bat
+├── pc_kontrol.spec
+├── requirements.txt
+└── start_pc_control.bat
+```
+
+## Geliştirici Kurulumu ve Derleme
+
+### Gereksinimler
+
+- Windows 10/11 ve Python 3.11+
+- Node.js/npm (APK iş akışı Node.js 24 kullanır)
+- Ruff, test ve lint komutları için
+- Android derlemesi GitHub Actions'ta Java 21 ve Android API 35 / Build Tools 35.0.0 ile yapılır.
+
+### Python kurulumu ve yerel sunucu
+
+PowerShell'de proje kökünden:
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m pip install ruff
 python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
-Komut isteminde (cmd) sanal ortamı etkinleştirmek için `.venv\Scripts\activate.bat` kullanabilirsiniz.
+Komut İstemi kullanıyorsanız sanal ortamı `.venv\Scripts\activate.bat` ile etkinleştirin. Sunucu başladıktan sonra masaüstünde `http://localhost:8000`, aynı ağdaki telefonda `http://<PC-IP>:8000` adresini açın.
 
-## Günlük kullanım (Windows)
-
-İlk kurulumdan sonra proje kökündeki `start_pc_control.bat` dosyasına çift tıklayın. Betik `.venv` içindeki Python'u, yoksa PATH'teki `python` komutunu kullanır; etkin yerel IPv4 adresini ve varsa USB ile bağlı Android cihaz için USB-C URL'sini yazdırır, ardından Uvicorn'u başlatır. Sunucu konsolunda tek kullanımlık 6 haneli eşleştirme kodu görünür. Bilgisayarda `http://localhost:8000`, telefonda Wi-Fi için `http://<yerel-ip>:8000` veya USB-C için `http://127.0.0.1:8000` adresini açın. Betik hata halinde kapanmadan önce `pause` ile bekler. Windows Güvenlik Duvarı sorarsa Python/Uvicorn için **Özel ağlar** erişimine izin verin.
-
-### Sanal 3. monitör (Virtual Display Driver)
-
-Kullandığınız Virtual Display Driver'ı kurup etkinleştirin; gerekiyorsa sürücünün istediği yeniden başlatmayı yapın. Windows **Ayarlar → Sistem → Ekran** bölümünde sanal ekranın etkin ve genişletilmiş olduğuna bakın. PC Kontrol Merkezi'nde **Canlı Ekran** sekmesini açıp monitör listesini yenileyin ve sanal ekranı seçin. Monitör kapatılır veya devre dışı bırakılırsa uygulama etkin monitör listesini yenileyip birincil ekrana, yoksa ilk etkin ekrana geçer. Monitör kimlikleri ekranlar değiştiğinde farklılaşabilir.
-
-### USB-C ile Android bağlantısı (ADB reverse)
-
-1. Android Platform Tools'u kurup `adb` komutunu PATH'e ekleyin.
-2. Telefonda **Geliştirici seçenekleri → USB hata ayıklama** ayarını açın; veri destekli USB-C kablosuyla PC'ye bağlayıp telefondaki yetkilendirme isteğini onaylayın.
-3. `start_pc_control.bat` dosyasını çalıştırın. Bağlı ve yetkili cihaz algılanırsa betik `adb reverse tcp:8000 tcp:8000` ayarını yapar ve `http://127.0.0.1:8000` adresini gösterir.
-
-ADB kurulu değilse veya cihaz bağlı/yetkili değilse başlatıcı hata vermeden Wi-Fi seçeneğiyle devam eder. Wi-Fi için telefon ve PC aynı yerel ağa bağlı olmalıdır.
-
-Telefondaki **Cihaz Eşleştir** ekranına terminalde veya tepsi menüsünde görünen kodu girin. Kod yalnızca bir kez kullanılır; cihaz token'ı tarayıcının `localStorage` alanında tutulur. Token özeti geliştirme modunda `backend/paired_devices.json`, paketlenmiş uygulamada `%APPDATA%\PCKontrolMerkezi\paired_devices.json` dosyasına kaydedilir. Bu dosyalar Git'e eklenmez. Uygulamadaki çıkış düğmesi o cihaza ait yetkiyi sunucudan kaldırır. Yeni bir cihazı eşleştirmek için sunucuyu yeniden başlatıp yeni kodu kullanın.
-
-## Windows masaüstü uygulaması (.exe)
-
-Kaynak koddan tek dosyalık, konsolsuz `dist\PCKontrolMerkezi.exe` üretmek için Windows'ta Python 3.11+ kurulu olmalı ve proje kökünde `build_exe.bat` çalıştırılmalıdır. Betik paketleme bağımlılıklarını kurar ve PyInstaller'ı çalıştırır. Oluşan `.exe`'yi başka bir Windows 10/11 bilgisayarında Python kurmadan çalıştırabilirsiniz. Uygulama sağ alt sistem tepsisinde çalışır; sağ tık menüsünden tarayıcıyı açabilir, eşleştirme kodunu kopyalayabilir veya uygulamadan çıkabilirsiniz. Kullanıcı ayarları `%APPDATA%\PCKontrolMerkezi` altında tutulur.
-
-### Android APK için yerel ağ keşfi
-
-Sunucu UDP `45890` portunda `{"service":"pc-deck","type":"discover"}` isteğine yanıt verir ve aynı porta periyodik JSON duyurusu gönderir. Duyuru/yanıt alanları `service`, bilgisayar `name`, kullanılacak `ip`, HTTP `port` (`8000`) ve `version` değerlerini içerir; eşleştirme kodu yayınlanmaz. Windows Güvenlik Duvarı sorarsa uygulamaya **Özel ağlar** erişimi verin. Telefon ve PC aynı yerel ağda olmalıdır.
-
-## PWA ve güvenli bağlam notu
-
-Manifest `standalone` görünümünü, uygulama kabuğu için Service Worker önbelleğini ve karanlık tema renklerini tanımlar. Chrome'da **Ana ekrana ekle** özelliğinin tam PWA kurulumu ve Ekranı Açık Tut (Wake Lock) için HTTPS gerekir; `localhost` da güvenli bağlam sayılır. Telefonun LAN IP'sine düz `http://` ile bağlanmak kontrol ve ekran bağlantısını çalıştırır, ancak tarayıcı güvenlik kısıtlamaları nedeniyle Wake Lock ve Service Worker/kurulum özelliğini devre dışı bırakabilir. Bu özellikler için telefonda güvenilen bir sertifikayla HTTPS sağlayan bir ters proxy kullanın.
-
-## Özellikler (Faz 1–6 ve Windows uygulaması)
-
-- `/api/pair`, `/api/session`, `/api/unpair` ve eşleştirilmiş `/ws/control`
-- 3 saniyelik ping/pong, kopmada exponential backoff ve timer snapshot senkronizasyonu
-- Sabit whitelist ile Opera GX, Hesap Makinesi, Not Defteri, Dosya Gezgini; medya/ses tuşları; ekran kilidi ve monitör kapatma
-- Deck üzerinde Normal/Zorunlu timer, hazır ve özel dakika süreleri, atomik +5 dk/iptal ve sürüklenebilir geri sayım kapsülü
-- Timer durumu geliştirme modunda `backend/timer_state.json`, paketlenmiş uygulamada `%APPDATA%\PCKontrolMerkezi\timer_state.json` içinde atomik olarak saklanır; runtime dosyaları Git'e eklenmez
-- Zorunlu mod `/f` ile uygulamaları kapatabilir ve kaydedilmemiş işleri kaybettirebilir. İptal için kullanılan Windows `shutdown /a` komutu başka bir uygulamanın bekleyen sistem kapatmasını da durdurabilir.
-- Touchpad: göreli fare hareketi, sol/sağ tık, iki parmak kaydırma, sürükle/tut, mobil klavye ve pencere yönetimi
-- Giriş olayları `ctypes`/Windows `SendInput` ile çalışır; Türkçe Unicode ve çok satırlı metin desteklenir. WebSocket kopunca basılı fare/modifier tuşları bırakılır; pencere kapatma `WM_CLOSE` isteği gönderir.
-- Canlı Ekran ayrı ve yetkili `/ws/screen` WebSocket kanalında JPEG kareleri, ACK akışı, kalite profilleri ve imleç bindirmesi kullanır; monitör kaybolursa yayın temizce sonlanır ve frontend etkin monitöre döner
-- Windows tepsi uygulaması ve PyInstaller tek dosya paketi; `frontend/` bundle içinden sunulur, değiştirilebilir ayarlar `%APPDATA%\PCKontrolMerkezi` altında saklanır
-- UDP `45890` yerel ağ keşfi: JSON duyuru ve Android APK için sorgu yanıtı
-- `requirements.txt` çalışma zamanı için `pystray`, paketleme için PyInstaller içerir
-
-## Güvenli testler
+### Test ve statik kontroller
 
 ```powershell
-python -m unittest discover -s tests -v
-python -m compileall -q backend tests
+python -m unittest discover -s tests
+ruff check backend tests
 node --check frontend/app.js
 node --check frontend/sw.js
 ```
 
-Testler Windows kapatma/uygulama/tuş eylemlerini mock'lar; gerçek sistem eylemi çalıştırmaz.
+Mevcut depoda `python -m unittest discover -s tests` **140 test** çalıştırır. Windows sistem eylemlerine yönelik testler gerçek kapatma veya tuş eylemi yerine güvenli test düzenekleri kullanır.
+
+### Windows EXE derlemesi
+
+Proje kökünde:
+
+```powershell
+.\build_exe.bat
+```
+
+Betik `.venv` içindeki Python'u, yoksa PATH'teki Python'u kullanır; `requirements.txt` bağımlılıklarını kurar ve `pc_kontrol.spec` ile PyInstaller'ı çalıştırır. Konsolsuz tek dosyalık çıktı `dist\PCKontrolMerkezi.exe` konumundadır.
+
+### Android eşitleme ve APK
+
+Capacitor web dosyalarını eşitlemek için:
+
+```powershell
+cd mobile
+npm ci
+npm run sync:android
+```
+
+`sync:android`, önce `frontend/` ve Capacitor köprüsünü `mobile/www/` içine eşitler, ardından Android projesiyle senkronize eder. Bu adım APK derlemesi yapmaz.
+
+APK derlemesi `.github/workflows/build-apk.yml` üzerinden yürütülür:
+
+- `frontend/`, `mobile/` veya workflow dosyasına gelen push'larda otomatik başlar; GitHub Actions arayüzünden elle de çalıştırılabilir.
+- Java 21, Node.js 24, Android API 35 ve Build Tools 35.0.0 kullanır.
+- Debug APK'yı `PCKontrolMerkezi-debug.apk` adlı Artifact olarak yükler (14 gün saklama süresi).
+
+## Sorun Giderme
+
+### PC bulunamıyor veya bağlantı kurulamıyor
+
+- Telefon ve PC'nin aynı yerel ağa bağlı olduğunu doğrulayın.
+- Windows Güvenlik Duvarı'nda **Özel ağlar** için TCP `8000` (HTTP/WebSocket) ve UDP `45890` (keşif) erişimine izin verin.
+- Keşif yanıt vermiyorsa uygulamada PC'nin yerel IPv4 adresini elle girin: `http://<PC-IP>:8000`. WSL/Hyper-V sanal ağ adresleri normal LAN adreslerinden daha düşük öncelikle değerlendirilir.
+- PC'de `8000` portunu kullanan başka bir servis olmadığını kontrol edin.
+
+### Kısıtlı Wi-Fi yerine USB (ADB) kullanma
+
+Android Platform Tools'u kurun, telefonda USB hata ayıklamayı etkinleştirip cihaz yetkilendirmesini onaylayın. `start_pc_control.bat`, yetkili ADB cihazı bulursa aşağıdaki yönlendirmeyi otomatik kurar:
+
+```powershell
+adb reverse tcp:8000 tcp:8000
+```
+
+Ardından uygulamada PC adresini elle `http://127.0.0.1:8000` olarak girin. USB yönlendirmesi HTTP bağlantısını taşır; UDP keşfinin çalışması için Wi-Fi yerine bu adresi elle seçin.
+
+### APK'yı Actions'tan indirme
+
+GitHub Actions Artifact indirmesi ZIP olarak gelir. ZIP'i bilgisayarda açın, `PCKontrolMerkezi-debug.apk` dosyasını çıkarıp telefona aktarın. Artifact artık listede yoksa workflow'u yeniden çalıştırın; Artifact'ler 14 gün sonra silinir.
+
+### PWA kurulumu ve ekranı açık tutma
+
+Telefon tarayıcısında LAN IP'sine düz HTTP ile bağlanmak arayüzü kullanmak için yeterlidir. Ana ekrana kurulum, Service Worker ve tarayıcı Wake Lock özellikleri güvenli bağlam gerektirir; HTTPS kullanın veya PC'de `localhost` üzerinden açın. Capacitor Android uygulamasında ekranı açık tutma native eklentiyle yönetilir.

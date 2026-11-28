@@ -100,9 +100,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=16"', self.html)
-        self.assertIn('src="/app.js?v=16"', self.html)
-        self.assertIn("pc-kontrol-shell-v16", self.service_worker)
+        self.assertIn('href="/style.css?v=17"', self.html)
+        self.assertIn('src="/app.js?v=17"', self.html)
+        self.assertIn("pc-kontrol-shell-v17", self.service_worker)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -124,7 +124,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=16")', self.js)
+        self.assertIn('register("/sw.js?v=17")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -161,7 +161,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=16")', self.js)
+        self.assertIn('register("/sw.js?v=17")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -200,10 +200,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=16")', self.js)
-        self.assertIn("pc-kontrol-shell-v16", self.service_worker)
-        self.assertIn('"/style.css?v=16"', self.service_worker)
-        self.assertIn('"/app.js?v=16"', self.service_worker)
+        self.assertIn('register("/sw.js?v=17")', self.js)
+        self.assertIn("pc-kontrol-shell-v17", self.service_worker)
+        self.assertIn('"/style.css?v=17"', self.service_worker)
+        self.assertIn('"/app.js?v=17"', self.service_worker)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
         for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30"):
@@ -323,11 +323,41 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('exitLandscapeFullscreen()', self.js)
         self.assertIn("#panel-deck.is-fullscreen .deck-grid", self.css)
         self.assertRegex(self.css, r"grid-template-columns:\s*repeat\(5,")
-        self.assertRegex(self.css, r"grid-template-rows:\s*repeat\(3,")
-        self.assertIn("padding: clamp(10px, 2.2vh, 18px)", self.css)
+        self.assertIn("grid-template-rows: repeat(var(--deck-rows), minmax(0, 1fr))", self.css)
+        self.assertIn("padding: clamp(12px, 3vh, 24px)", self.css)
         self.assertIn('preserveAspectRatio="xMidYMid meet"', self.js)
         self.assertNotIn(".deck-fullscreen-exit { position: fixed", self.css)
         self.assertIn(".app-shell.is-deck-fullscreen > .bottom-nav", self.css)
+
+    def test_hardware_deck_uses_dynamic_rows_and_contained_artwork(self) -> None:
+        self.assertIn(
+            'deckGrid.style.setProperty("--deck-rows", String(Math.max(1, Math.ceil(state.deckButtons.length / 5))))',
+            self.js,
+        )
+        key_rule = self.css.split("#panel-deck:fullscreen .deck-key,", 1)[1].split("}", 1)[0]
+        for declaration in (
+            "display: flex", "align-items: center", "justify-content: center",
+            "min-width: 0", "min-height: 0", "overflow: hidden",
+            "padding: clamp(12px, 3vh, 24px)",
+        ):
+            with self.subTest(declaration=declaration):
+                self.assertIn(declaration, key_rule)
+        self.assertRegex(
+            self.css,
+            r"\.deck-key-logo svg, \.deck-key-logo img \{[^}]*width: 100%; height: 100%;[^}]*min-width: 0; min-height: 0;[^}]*object-fit: contain; display: block;",
+        )
+        icon_root = ROOT / "frontend" / "assets" / "icons"
+        for filename in (
+            "discord.svg", "steam.svg", "epicgames.svg", "spotify.svg", "youtube.svg",
+            "operagx.svg", "twitch.svg", "obsstudio.svg", "whatsapp.svg", "vscode.svg",
+        ):
+            root_tag = (icon_root / filename).read_text(encoding="utf-8").split(">", 1)[0]
+            with self.subTest(filename=filename):
+                self.assertIn("viewBox=", root_tag)
+                self.assertIn('preserveAspectRatio="xMidYMid meet"', root_tag)
+                if filename == "vscode.svg":
+                    self.assertNotIn('width="100"', root_tag)
+                    self.assertNotIn('height="100"', root_tag)
 
     def test_landscape_fullscreen_native_bridge_and_manifest_contract(self) -> None:
         mobile_root = ROOT / "mobile"

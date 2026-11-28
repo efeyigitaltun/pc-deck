@@ -1154,6 +1154,7 @@ function setDeckStatus(message, kind = "") {
 }
 
 function renderDeck() {
+  deckGrid.style.setProperty("--deck-rows", String(Math.max(1, Math.ceil(state.deckButtons.length / 5))));
   deckGrid.replaceChildren();
   for (const button of state.deckButtons) {
     const key = document.createElement("button");
@@ -2335,7 +2336,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=16").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=17").catch(() => {});
   }
   if (state.nativeMode) {
     try {

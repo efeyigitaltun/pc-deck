@@ -1,0 +1,1970 @@
+const TOKEN_KEY = "pc-kontrol-device-token";
+const CONTROL_PROTOCOL = "pc-control.v1";
+const SCREEN_PROTOCOL = "pc-screen.v1";
+const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity";
+const SCREEN_MONITOR_KEY = "pc-kontrol-screen-monitor";
+const SCREEN_PROFILE_KEY = "pc-kontrol-screen-profile";
+const SCREEN_CURSOR_KEY = "pc-kontrol-screen-cursor";
+const DEFAULT_SENSITIVITY = 2.0;
+
+const pairingScreen = document.querySelector("#pairing-screen");
+const appShell = document.querySelector("#app-shell");
+const pairingForm = document.querySelector("#pairing-form");
+const pairingCode = document.querySelector("#pairing-code");
+const pairingMessage = document.querySelector("#pairing-message");
+const connectionType = document.querySelector("#connection-type");
+const connectionDot = document.querySelector("#connection-dot");
+const connectionState = document.querySelector("#connection-state");
+const latencyValue = document.querySelector("#latency-value");
+const wakeToggle = document.querySelector("#wake-toggle");
+const logoutButton = document.querySelector("#logout-button");
+const toast = document.querySelector("#toast");
+const deckGrid = document.querySelector("#deck-grid");
+const deckStatus = document.querySelector("#deck-status");
+const deckEditToggle = document.querySelector("#deck-edit-toggle");
+const deckAddOpen = document.querySelector("#deck-add-open");
+const powerSheet = document.querySelector("#power-sheet");
+const appEditor = document.querySelector("#app-editor");
+const templateGrid = document.querySelector("#template-grid");
+const appEditorForm = document.querySelector("#app-editor-form");
+const appEditorMessage = document.querySelector("#app-editor-message");
+const timerPill = document.querySelector("#timer-pill");
+const timerPillHandle = document.querySelector("#timer-pill-handle");
+const timerCountdown = document.querySelector("#timer-countdown");
+const timerPillMode = document.querySelector("#timer-pill-mode");
+const timerActionMessage = document.querySelector("#timer-action-message");
+const modeDescription = document.querySelector("#mode-description");
+const forcedWarning = document.querySelector("#forced-warning");
+const holdShutdownButton = document.querySelector("#hold-shutdown");
+const touchSurface = document.querySelector("#touch-surface");
+const sensitivityRange = document.querySelector("#sensitivity-range");
+const sensitivityValue = document.querySelector("#sensitivity-value");
+const dragLockButton = document.querySelector("#drag-lock");
+const keyboardToggle = document.querySelector("#keyboard-toggle");
+const keyboardPanel = document.querySelector("#keyboard-panel");
+const keyboardInput = document.querySelector("#keyboard-input");
+const windowToolbar = document.querySelector("#window-toolbar");
+const screenMonitorSelect = document.querySelector("#screen-monitor-select");
+const screenMonitorRefresh = document.querySelector("#screen-monitor-refresh");
+const screenProfileSelect = document.querySelector("#screen-profile-select");
+const screenControlToggle = document.querySelector("#screen-control-toggle");
+const screenCursorToggle = document.querySelector("#screen-cursor-toggle");
+const screenSideModeToggle = document.querySelector("#screen-side-mode");
+const screenZoomReset = document.querySelector("#screen-zoom-reset");
+const screenFps = document.querySelector("#screen-fps");
+const screenLatency = document.querySelector("#screen-latency");
+const screenViewport = document.querySelector("#screen-viewport");
+const screenCanvas = document.querySelector("#screen-canvas");
+const screenImage = document.querySelector("#screen-image");
+const screenPlaceholder = document.querySelector("#screen-placeholder");
+const screenStatus = document.querySelector("#screen-status");
+const screenPanel = document.querySelector("#panel-live");
+const screenFullscreenToggle = document.querySelector("#screen-fullscreen-toggle");
+const screenFullscreenExit = document.querySelector("#screen-fullscreen-exit");
+const screenFullscreenControlToggle = document.querySelector("#screen-fullscreen-control-toggle");
+const screenFullscreenZoomReset = document.querySelector("#screen-fullscreen-zoom-reset");
+
+const state = {
+  socket: null,
+  heartbeatTimer: null,
+  reconnectTimer: null,
+  stableTimer: null,
+  reconnectAttempts: 0,
+  pingSequence: 0,
+  commandSequence: 0,
+  pendingPings: new Map(),
+  pendingCommands: new Map(),
+  timerStateVersion: -1,
+  serverOffsetMs: 0,
+  timerId: null,
+  timerMode: null,
+  timerTargetTimestamp: null,
+  selectedMode: "normal",
+  pillCorner: "bottom-right",
+  pillDrag: null,
+  holdTimer: null,
+  holdReady: false,
+  appActive: false,
+  wakeLockEnabled: false,
+  wakeLock: null,
+  toastTimer: null,
+  deckButtons: [],
+  deckLoaded: false,
+  deckEditing: false,
+  deckSaving: false,
+  inputOfflineNotified: false,
+  dragLocked: false,
+  gesture: null,
+  touchPoints: new Map(),
+  lastTapAt: 0,
+  sensitivity: DEFAULT_SENSITIVITY,
+  moveRemainderX: 0,
+  moveRemainderY: 0,
+  scrollRemainderX: 0,
+  scrollRemainderY: 0,
+  remoteKeyboardDraft: "",
+  keyboardComposing: false,
+  screenSocket: null,
+  screenGeneration: 0,
+  screenStarting: false,
+  screenReady: false,
+  screenControlEnabled: false,
+  screenMonitors: [],
+  selectedMonitorId: null,
+  screenObjectUrl: null,
+  screenFrameWidth: 0,
+  screenFrameHeight: 0,
+  screenPendingFrameId: null,
+  screenRenderer: "image",
+  screenCanvasContext: null,
+  screenCursorEnabled: true,
+  screenZoom: 1,
+  screenPanX: 0,
+  screenPanY: 0,
+  screenPointers: new Map(),
+  screenGesture: null,
+  screenLongPressTimer: null,
+  screenFrameCount: 0,
+  screenFpsWindowStart: 0,
+  screenFullscreenActive: false,
+  screenFullscreenTransition: false,
+  fullscreenPillHome: null,
+};
+
+const BRAND_ICONS = Object.freeze({
+  discord: "/assets/icons/discord.svg",
+  steam: "/assets/icons/steam.svg",
+  epic: "/assets/icons/epicgames.svg",
+  opera: "/assets/icons/operagx.svg",
+  spotify: "/assets/icons/spotify.svg",
+  youtube: "/assets/icons/youtube.svg",
+  twitch: "/assets/icons/twitch.svg",
+  obs: "/assets/icons/obsstudio.svg",
+  whatsapp: "/assets/icons/whatsapp.svg",
+  vscode: "/assets/icons/vscode.svg",
+});
+
+const ICONS = {
+  "volume-down": '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M10 25v14h11l15 12V13L21 25H10z" fill="currentColor"/><path d="M45 24a12 12 0 010 16" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M51 17a22 22 0 010 30" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".65"/></svg>',
+  "volume-up": '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M9 25v14h12l15 12V13L21 25H9z" fill="currentColor"/><path d="M45 24a12 12 0 010 16M51 17a22 22 0 010 30M57 10a32 32 0 010 44" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>',
+  mute: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M9 25v14h12l15 12V13L21 25H9z" fill="currentColor"/><path d="m46 24 12 16m0-16L46 40" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>',
+  "play-pause": '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M16 12v40l31-20-31-20z" fill="currentColor"/><path d="M53 16v32" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".72"/></svg>',
+  generic: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="10" y="10" width="44" height="44" rx="10" stroke="currentColor" stroke-width="5"/><path d="M22 32h20M32 22v20" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>',
+};
+
+function iconMarkup(icon) {
+  const assetPath = BRAND_ICONS[icon];
+  return assetPath
+    ? `<img class="deck-brand-logo" src="${assetPath}" alt="" draggable="false">`
+    : ICONS[icon] || ICONS.generic;
+}
+
+const TEMPLATES = [
+  { id: "twitch", name: "Twitch", icon: "twitch", color: "#9146FF", action: { type: "builtin", action: "web.twitch" } },
+  { id: "obs", name: "OBS", icon: "obs", color: "#252932", action: { type: "builtin", action: "app.obs" } },
+  { id: "vscode", name: "VS Code", icon: "vscode", color: "#007ACC", action: { type: "builtin", action: "app.vscode" } },
+  { id: "capcut", name: "CapCut", icon: "capcut", color: "#25272B", action: { type: "builtin", action: "web.capcut" } },
+  { id: "whatsapp", name: "WhatsApp", icon: "whatsapp", color: "#25D366", action: { type: "builtin", action: "web.whatsapp" } },
+];
+
+function showToast(message, kind = "info") {
+  toast.textContent = message;
+  toast.dataset.kind = kind;
+  toast.hidden = false;
+  window.clearTimeout(state.toastTimer);
+  state.toastTimer = window.setTimeout(() => { toast.hidden = true; }, 5200);
+}
+
+function setPairingMessage(message = "", kind = "error") {
+  pairingMessage.textContent = message;
+  pairingMessage.dataset.kind = kind;
+}
+
+function setConnectionStatus(status) {
+  const statusStyles = {
+    connected: { label: "Bağlı", className: "is-connected" },
+    reconnecting: { label: "Yeniden Bağlanıyor", className: "is-connecting" },
+    disconnected: { label: "Bağlantı Kesildi", className: "is-disconnected" },
+  };
+  const current = statusStyles[status];
+  connectionState.textContent = current.label;
+  connectionDot.classList.remove("is-connected", "is-connecting", "is-disconnected");
+  connectionDot.classList.add(current.className);
+}
+
+function updateConnectionType() {
+  const host = window.location.hostname.toLowerCase();
+  const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
+  connectionType.textContent = isLoopback ? "Yerel / USB" : "Wi-Fi";
+}
+
+function showPairing(message = "") {
+  state.appActive = false;
+  void exitScreenFullscreen();
+  stopSocket();
+  stopScreenStream();
+  appShell.hidden = true;
+  pairingScreen.hidden = false;
+  setPairingMessage(message, message ? "error" : "");
+  pairingCode.value = "";
+  window.setTimeout(() => pairingCode.focus(), 0);
+}
+
+function showApp() {
+  state.appActive = true;
+  pairingScreen.hidden = true;
+  appShell.hidden = false;
+  updateConnectionType();
+  void loadDeckConfig();
+}
+
+async function validateToken(token) {
+  try {
+    const response = await fetch("/api/session", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (response.status === 401) return false;
+    return response.ok ? true : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readError(response, fallback) {
+  try {
+    const body = await response.json();
+    return body.detail || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function authHeaders(json = false) {
+  const headers = { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) || ""}` };
+  if (json) headers["Content-Type"] = "application/json";
+  return headers;
+}
+
+function readScreenPreference(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writeScreenPreference(key, value) {
+  try { localStorage.setItem(key, value); } catch {}
+}
+
+function setScreenCursorEnabled(enabled, persist = false) {
+  state.screenCursorEnabled = Boolean(enabled);
+  screenCursorToggle.setAttribute("aria-pressed", String(state.screenCursorEnabled));
+  screenCursorToggle.setAttribute(
+    "aria-label",
+    state.screenCursorEnabled ? "Fare imleci yayında gösteriliyor" : "Fare imleci yayında gizli"
+  );
+  screenCursorToggle.title = state.screenCursorEnabled ? "Fare imlecini gizle" : "Fare imlecini göster";
+  if (persist) writeScreenPreference(SCREEN_CURSOR_KEY, String(state.screenCursorEnabled));
+}
+
+function restoreScreenPreferences() {
+  const monitorId = Number(readScreenPreference(SCREEN_MONITOR_KEY));
+  if (Number.isSafeInteger(monitorId) && monitorId > 0) state.selectedMonitorId = monitorId;
+  const profile = readScreenPreference(SCREEN_PROFILE_KEY);
+  if ([...screenProfileSelect.options].some((option) => option.value === profile)) {
+    screenProfileSelect.value = profile;
+  }
+  const cursorPreference = readScreenPreference(SCREEN_CURSOR_KEY);
+  setScreenCursorEnabled(cursorPreference === null || cursorPreference !== "false");
+}
+
+function isLiveTabActive() {
+  return !screenPanel.hidden;
+}
+
+function moveTimerPillIntoFullscreen() {
+  if (timerPill.parentElement === screenPanel) return;
+  state.fullscreenPillHome = {
+    parent: timerPill.parentElement,
+    nextSibling: timerPill.nextSibling,
+    corner: state.pillCorner,
+  };
+  screenPanel.append(timerPill);
+  timerPill.dataset.corner = "bottom-left";
+  timerPill.style.left = "";
+  timerPill.style.top = "";
+  timerPill.style.right = "";
+  timerPill.style.bottom = "";
+}
+
+function restoreTimerPillAfterFullscreen() {
+  const home = state.fullscreenPillHome;
+  if (!home) return;
+  if (home.nextSibling?.parentNode === home.parent) home.parent.insertBefore(timerPill, home.nextSibling);
+  else home.parent.append(timerPill);
+  state.fullscreenPillHome = null;
+  setPillCorner(home.corner || "bottom-right");
+}
+
+function refreshScreenGeometry() {
+  window.requestAnimationFrame(() => {
+    const { width, height } = getScreenDimensions();
+    if (width > 0 && height > 0) applyScreenTransform();
+  });
+}
+
+function unlockScreenOrientation() {
+  try { window.screen?.orientation?.unlock?.(); } catch {}
+}
+
+async function enterScreenFullscreen() {
+  if (document.fullscreenElement === screenPanel || state.screenFullscreenTransition) return;
+  if (typeof screenPanel.requestFullscreen !== "function") {
+    showToast("Bu tarayıcı tam ekran modunu desteklemiyor.", "warning");
+    return;
+  }
+  state.screenFullscreenTransition = true;
+  moveTimerPillIntoFullscreen();
+  try {
+    await screenPanel.requestFullscreen();
+  } catch (error) {
+    restoreTimerPillAfterFullscreen();
+    showToast(error.message || "Tam ekrana geçilemedi.", "warning");
+    state.screenFullscreenTransition = false;
+    return;
+  }
+  state.screenFullscreenTransition = false;
+  try {
+    const orientation = window.screen?.orientation;
+    if (typeof orientation?.lock === "function") await orientation.lock("landscape");
+  } catch {
+    // Orientation lock is optional; keep fullscreen active when it is unavailable.
+  }
+  refreshScreenGeometry();
+}
+
+async function exitScreenFullscreen() {
+  if (document.fullscreenElement !== screenPanel) {
+    if (state.fullscreenPillHome) restoreTimerPillAfterFullscreen();
+    return;
+  }
+  try {
+    await document.exitFullscreen();
+  } catch {
+    unlockScreenOrientation();
+  }
+}
+
+function setScreenStatus(message) {
+  screenStatus.textContent = message;
+}
+
+function setScreenControlEnabled(enabled) {
+  state.screenControlEnabled = Boolean(enabled);
+  const label = state.screenControlEnabled
+    ? "Ekran kontrolü açık; dokunmatik kilidi kapat"
+    : "Sadece izleme kilidi açık";
+  screenControlToggle.setAttribute("aria-pressed", String(state.screenControlEnabled));
+  screenControlToggle.setAttribute("aria-label", label);
+  screenControlToggle.querySelector("span").textContent = state.screenControlEnabled
+    ? "Kontrol açık"
+    : "Sadece izle";
+  screenFullscreenControlToggle.setAttribute("aria-pressed", String(state.screenControlEnabled));
+  screenFullscreenControlToggle.setAttribute("aria-label", label);
+  screenFullscreenControlToggle.title = state.screenControlEnabled ? "Dokunmatik kilidini aç" : "Dokunmatik kilidi";
+}
+
+function getScreenDimensions() {
+  if (state.screenRenderer === "canvas" && screenCanvas.width > 0 && screenCanvas.height > 0) {
+    return { width: screenCanvas.width, height: screenCanvas.height };
+  }
+  if (state.screenFrameWidth > 0 && state.screenFrameHeight > 0) {
+    return { width: state.screenFrameWidth, height: state.screenFrameHeight };
+  }
+  return { width: screenImage.naturalWidth, height: screenImage.naturalHeight };
+}
+
+function clampScreenPan() {
+  const { width: frameWidth, height: frameHeight } = getScreenDimensions();
+  if (!frameWidth || !frameHeight) return;
+  const bounds = screenViewport.getBoundingClientRect();
+  const fit = Math.min(bounds.width / frameWidth, bounds.height / frameHeight);
+  const scaledWidth = frameWidth * fit * state.screenZoom;
+  const scaledHeight = frameHeight * fit * state.screenZoom;
+  const maxX = Math.max(0, (scaledWidth - bounds.width) / 2);
+  const maxY = Math.max(0, (scaledHeight - bounds.height) / 2);
+  state.screenPanX = Math.max(-maxX, Math.min(maxX, state.screenPanX));
+  state.screenPanY = Math.max(-maxY, Math.min(maxY, state.screenPanY));
+}
+
+function applyScreenTransform() {
+  clampScreenPan();
+  const transform = `translate3d(${state.screenPanX}px, ${state.screenPanY}px, 0) scale(${state.screenZoom})`;
+  screenCanvas.style.transform = transform;
+  screenImage.style.transform = transform;
+  screenZoomReset.textContent = `${state.screenZoom.toFixed(state.screenZoom % 1 ? 1 : 0)}×`;
+}
+
+function resetScreenZoom() {
+  state.screenZoom = 1;
+  state.screenPanX = 0;
+  state.screenPanY = 0;
+  applyScreenTransform();
+}
+
+function screenPointToRatio(clientX, clientY) {
+  const { width: naturalWidth, height: naturalHeight } = getScreenDimensions();
+  if (!state.screenReady || !naturalWidth || !naturalHeight) return null;
+  const bounds = screenViewport.getBoundingClientRect();
+  const activeElement = state.screenRenderer === "canvas" && !screenCanvas.hidden
+    ? screenCanvas
+    : screenImage;
+  const activeBounds = activeElement.getBoundingClientRect();
+  const fit = Math.min(bounds.width / naturalWidth, bounds.height / naturalHeight);
+  const imageWidth = naturalWidth * fit;
+  const imageHeight = naturalHeight * fit;
+  const localX = clientX - bounds.left;
+  const localY = clientY - bounds.top;
+  const panX = activeBounds.left - bounds.left - (1 - state.screenZoom) * bounds.width / 2;
+  const panY = activeBounds.top - bounds.top - (1 - state.screenZoom) * bounds.height / 2;
+  const unscaledX = (localX - bounds.width / 2 - panX) / state.screenZoom + bounds.width / 2;
+  const unscaledY = (localY - bounds.height / 2 - panY) / state.screenZoom + bounds.height / 2;
+  const sourceX = (unscaledX - (bounds.width - imageWidth) / 2) / fit;
+  const sourceY = (unscaledY - (bounds.height - imageHeight) / 2) / fit;
+  if (sourceX < 0 || sourceY < 0 || sourceX > naturalWidth || sourceY > naturalHeight) return null;
+  return {
+    x_ratio: Math.max(0, Math.min(1, sourceX / Math.max(1, naturalWidth - 1))),
+    y_ratio: Math.max(0, Math.min(1, sourceY / Math.max(1, naturalHeight - 1))),
+  };
+}
+
+async function refreshScreenMonitors() {
+  screenMonitorSelect.disabled = true;
+  setScreenStatus("Monitör listesi alınıyor…");
+  try {
+    const response = await fetch("/api/monitors", {
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    if (response.status === 401) {
+      localStorage.removeItem(TOKEN_KEY);
+      showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
+      return false;
+    }
+    if (!response.ok) throw new Error(await readError(response, "Monitör listesi alınamadı."));
+    const monitors = await response.json();
+    if (!Array.isArray(monitors)) throw new Error("Sunucudan geçersiz monitör listesi geldi.");
+    state.screenMonitors = monitors;
+    screenMonitorSelect.replaceChildren();
+    for (const monitor of monitors) {
+      const option = document.createElement("option");
+      option.value = String(monitor.id);
+      const displayRole = monitor.is_primary ? "Ana Ekran" : "Yan Ekran";
+      option.textContent = `Monitör ${monitor.id} (${displayRole}) · ${monitor.width}×${monitor.height}`;
+      screenMonitorSelect.append(option);
+    }
+    if (!monitors.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "Monitör bulunamadı";
+      screenMonitorSelect.append(option);
+      setScreenStatus("Windows tarafından etkin monitör bulunamadı.");
+      return false;
+    }
+    const selectedExists = monitors.some((monitor) => monitor.id === state.selectedMonitorId);
+    const selected = selectedExists
+      ? monitors.find((monitor) => monitor.id === state.selectedMonitorId)
+      : monitors.find((monitor) => monitor.is_primary) || monitors[0];
+    state.selectedMonitorId = selected.id;
+    screenMonitorSelect.value = String(selected.id);
+    writeScreenPreference(SCREEN_MONITOR_KEY, String(selected.id));
+    screenMonitorSelect.disabled = false;
+    return true;
+  } catch (error) {
+    setScreenStatus(error.message || "Monitör listesi alınamadı.");
+    showToast(error.message || "Monitör listesi alınamadı.", "warning");
+    return false;
+  }
+}
+
+function stopScreenStream() {
+  state.screenGeneration += 1;
+  state.screenStarting = false;
+  state.screenReady = false;
+  state.screenPendingFrameId = null;
+  state.screenFrameWidth = 0;
+  state.screenFrameHeight = 0;
+  state.screenFrameCount = 0;
+  state.screenFpsWindowStart = 0;
+  screenFps.textContent = "— FPS";
+  screenLatency.textContent = "— ms";
+  const socket = state.screenSocket;
+  state.screenSocket = null;
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+    socket.close(1000, "Live screen left or backgrounded");
+  }
+  if (state.screenObjectUrl) URL.revokeObjectURL(state.screenObjectUrl);
+  state.screenObjectUrl = null;
+  screenImage.onload = null;
+  screenImage.onerror = null;
+  screenImage.removeAttribute("src");
+  screenImage.hidden = true;
+  screenCanvas.hidden = true;
+  screenCanvas.width = 0;
+  screenCanvas.height = 0;
+  screenPlaceholder.hidden = false;
+  setScreenStatus("Yayın kapalı");
+}
+
+function screenConnectionIsCurrent(socket, generation) {
+  return state.screenSocket === socket && generation === state.screenGeneration;
+}
+
+function updateRenderedFps() {
+  const now = performance.now();
+  state.screenFrameCount += 1;
+  const elapsed = now - state.screenFpsWindowStart;
+  if (elapsed >= 1000) {
+    screenFps.textContent = `${Math.round(state.screenFrameCount * 1000 / elapsed)} FPS`;
+    state.screenFrameCount = 0;
+    state.screenFpsWindowStart = now;
+  }
+}
+
+function renderScreenImageFallback(frame, socket, generation) {
+  return new Promise((resolve, reject) => {
+    const nextUrl = URL.createObjectURL(frame);
+    const previousUrl = state.screenObjectUrl;
+    state.screenObjectUrl = nextUrl;
+    screenCanvas.hidden = true;
+    screenImage.hidden = false;
+    screenImage.onload = () => {
+      screenImage.onload = null;
+      screenImage.onerror = null;
+      if (previousUrl) URL.revokeObjectURL(previousUrl);
+      if (!screenConnectionIsCurrent(socket, generation)) {
+        URL.revokeObjectURL(nextUrl);
+        resolve(false);
+        return;
+      }
+      state.screenFrameWidth = screenImage.naturalWidth;
+      state.screenFrameHeight = screenImage.naturalHeight;
+      applyScreenTransform();
+      resolve(true);
+    };
+    screenImage.onerror = () => {
+      screenImage.onload = null;
+      screenImage.onerror = null;
+      URL.revokeObjectURL(nextUrl);
+      if (state.screenObjectUrl === nextUrl) state.screenObjectUrl = null;
+      reject(new Error("Ekran karesi görüntülenemedi."));
+    };
+    screenImage.src = nextUrl;
+  });
+}
+
+async function renderScreenFrame(frame, socket, generation) {
+  const frameId = state.screenPendingFrameId;
+  if (!Number.isSafeInteger(frameId)) {
+    setScreenStatus("Kare numarası alınamadı; yayın yeniden başlatılmalı.");
+    socket.close(4000, "Missing screen frame id");
+    return;
+  }
+  try {
+    let drawn = false;
+    if (state.screenRenderer === "canvas") {
+      let bitmap = null;
+      try { bitmap = await createImageBitmap(frame); } catch { state.screenRenderer = "image"; }
+      if (bitmap && screenConnectionIsCurrent(socket, generation)) {
+        const frameWidth = bitmap.width;
+        const frameHeight = bitmap.height;
+        const context = state.screenCanvasContext;
+        if (context) {
+          try {
+            if (screenCanvas.width !== frameWidth || screenCanvas.height !== frameHeight) {
+              screenCanvas.width = frameWidth;
+              screenCanvas.height = frameHeight;
+            }
+            context.drawImage(bitmap, 0, 0);
+          } finally {
+            bitmap.close();
+          }
+          state.screenFrameWidth = frameWidth;
+          state.screenFrameHeight = frameHeight;
+          if (state.screenObjectUrl) URL.revokeObjectURL(state.screenObjectUrl);
+          state.screenObjectUrl = null;
+          screenCanvas.hidden = false;
+          screenImage.hidden = true;
+          screenImage.onload = null;
+          screenImage.onerror = null;
+          screenImage.removeAttribute("src");
+          applyScreenTransform();
+          drawn = true;
+        } else {
+          bitmap.close();
+          state.screenRenderer = "image";
+        }
+      } else if (bitmap) {
+        bitmap.close();
+        return;
+      }
+    }
+    if (!drawn) drawn = await renderScreenImageFallback(frame, socket, generation);
+    if (!drawn || !screenConnectionIsCurrent(socket, generation)) return;
+    screenPlaceholder.hidden = true;
+    state.screenPendingFrameId = null;
+    updateRenderedFps();
+    socket.send(JSON.stringify({ type: "ack", frame_id: frameId }));
+  } catch (error) {
+    if (screenConnectionIsCurrent(socket, generation)) {
+      setScreenStatus(error.message || "Ekran karesi çizilemedi; yayın ACK bekliyor.");
+    }
+  }
+}
+
+async function startScreenStream() {
+  if (!state.appActive || !isLiveTabActive() || document.visibilityState !== "visible") return;
+  if (state.screenSocket || state.screenStarting) return;
+  const generation = ++state.screenGeneration;
+  state.screenStarting = true;
+  setScreenStatus("Ekran yayını başlatılıyor…");
+  try {
+    if (!state.screenMonitors.length && !(await refreshScreenMonitors())) return;
+    if (generation !== state.screenGeneration || !state.appActive || !isLiveTabActive()) return;
+    const monitorId = Number(screenMonitorSelect.value || state.selectedMonitorId);
+    const profile = screenProfileSelect.value;
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token || !Number.isInteger(monitorId)) throw new Error("Ekran yayını için geçerli cihaz veya monitör bulunamadı.");
+    try {
+      state.screenCanvasContext = screenCanvas.getContext("2d", { alpha: false, desynchronized: true });
+    } catch {
+      state.screenCanvasContext = screenCanvas.getContext("2d");
+    }
+    state.screenRenderer = typeof createImageBitmap === "function" && state.screenCanvasContext
+      ? "canvas"
+      : "image";
+    const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${scheme}//${window.location.host}/ws/screen`, [SCREEN_PROTOCOL, `auth.${token}`]);
+    state.screenSocket = socket;
+    socket.binaryType = "blob";
+    socket.addEventListener("open", () => {
+      if (!screenConnectionIsCurrent(socket, generation)) return;
+      socket.send(JSON.stringify({
+        type: "start",
+        monitor_id: monitorId,
+        profile,
+        show_cursor: state.screenCursorEnabled,
+      }));
+    });
+    socket.addEventListener("message", (event) => {
+      if (!screenConnectionIsCurrent(socket, generation)) return;
+      if (typeof event.data === "string") {
+        let message;
+        try { message = JSON.parse(event.data); } catch { return; }
+        if (message.type === "screen_ready") {
+          state.screenReady = true;
+          state.screenStarting = false;
+          state.screenFrameCount = 0;
+          state.screenFpsWindowStart = performance.now();
+          screenLatency.textContent = "— ms";
+          setScreenStatus(`Canlı · ${message.monitor.width}×${message.monitor.height} · ${message.profile}`);
+        } else if (message.type === "screen_frame") {
+          if (!Number.isSafeInteger(message.frame_id) || message.frame_id < 1) {
+            socket.close(4000, "Invalid screen frame id");
+            return;
+          }
+          state.screenPendingFrameId = message.frame_id;
+        } else if (message.type === "screen_metrics") {
+          if (Number.isSafeInteger(message.frame_id) && Number.isFinite(message.latency_ms)) {
+            screenLatency.textContent = `${Math.max(0, Math.round(message.latency_ms))} ms`;
+          }
+        } else if (message.type === "screen_error") {
+          setScreenStatus(message.message || "Ekran yayını hatası.");
+        }
+        return;
+      }
+      const frame = event.data instanceof Blob ? event.data : new Blob([event.data], { type: "image/jpeg" });
+      void renderScreenFrame(frame, socket, generation);
+    });
+    socket.addEventListener("close", () => {
+      if (state.screenSocket !== socket) return;
+      state.screenSocket = null;
+      state.screenStarting = false;
+      state.screenReady = false;
+      state.screenPendingFrameId = null;
+      state.screenFrameWidth = 0;
+      state.screenFrameHeight = 0;
+      screenPlaceholder.hidden = false;
+      if (state.screenObjectUrl) URL.revokeObjectURL(state.screenObjectUrl);
+      state.screenObjectUrl = null;
+      screenImage.onload = null;
+      screenImage.onerror = null;
+      screenImage.removeAttribute("src");
+      screenImage.hidden = true;
+      screenCanvas.hidden = true;
+      screenCanvas.width = 0;
+      screenCanvas.height = 0;
+      screenFps.textContent = "— FPS";
+      screenLatency.textContent = "— ms";
+      if (state.appActive && isLiveTabActive() && document.visibilityState === "visible") {
+        setScreenStatus("Ekran yayını kesildi. Yenile simgesine dokunarak tekrar deneyin.");
+      }
+    });
+    socket.addEventListener("error", () => {
+      if (state.screenSocket === socket) setScreenStatus("Ekran yayını bağlantısı kurulamadı.");
+    });
+  } catch (error) {
+    if (generation === state.screenGeneration) {
+      state.screenStarting = false;
+      setScreenStatus(error.message || "Ekran yayını başlatılamadı.");
+      showToast(error.message || "Ekran yayını başlatılamadı.", "warning");
+    }
+  } finally {
+    if (generation === state.screenGeneration && !state.screenSocket) state.screenStarting = false;
+  }
+}
+
+function sendScreenClick(clientX, clientY, button) {
+  if (!state.screenControlEnabled || !state.screenReady) return false;
+  const ratio = screenPointToRatio(clientX, clientY);
+  if (!ratio) {
+    showToast("Siyah boşluk alanı tıklanamaz.", "info");
+    return false;
+  }
+  return sendControlCommand({
+    type: "screen_click",
+    monitor_id: state.selectedMonitorId,
+    ...ratio,
+    button,
+  }, button === "right" ? "Ekrana sağ tık gönderildi." : "Ekrana tık gönderildi.");
+}
+
+function clearHeartbeat() {
+  window.clearInterval(state.heartbeatTimer);
+  state.heartbeatTimer = null;
+  state.pendingPings.clear();
+}
+
+function stopSocket() {
+  window.clearInterval(state.heartbeatTimer);
+  window.clearTimeout(state.reconnectTimer);
+  window.clearTimeout(state.stableTimer);
+  state.heartbeatTimer = null;
+  state.reconnectTimer = null;
+  state.stableTimer = null;
+  state.pendingPings.clear();
+  const socket = state.socket;
+  state.socket = null;
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+    socket.close(1000, "Session ended");
+  }
+}
+
+function sendPing(socket) {
+  if (socket.readyState !== WebSocket.OPEN) return;
+  const id = `${Date.now()}-${++state.pingSequence}`;
+  state.pendingPings.set(id, performance.now());
+  socket.send(JSON.stringify({ type: "ping", id }));
+  if (state.pendingPings.size > 4) state.pendingPings.delete(state.pendingPings.keys().next().value);
+}
+
+function scheduleReconnect() {
+  if (!state.appActive || state.reconnectTimer !== null) return;
+  const exponent = Math.min(state.reconnectAttempts, 5);
+  const baseDelay = Math.min(30_000, 1_000 * (2 ** exponent));
+  const delay = Math.round(baseDelay * (0.85 + Math.random() * 0.3));
+  state.reconnectAttempts += 1;
+  state.reconnectTimer = window.setTimeout(() => {
+    state.reconnectTimer = null;
+    connectSocket();
+  }, delay);
+}
+
+function connectSocket() {
+  if (!state.appActive || state.socket) return;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) {
+    showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
+    return;
+  }
+  setConnectionStatus("reconnecting");
+  latencyValue.textContent = "— ms";
+  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const address = `${scheme}//${window.location.host}/ws/control`;
+  let socket;
+  try {
+    socket = new WebSocket(address, [CONTROL_PROTOCOL, `auth.${token}`]);
+  } catch {
+    setConnectionStatus("disconnected");
+    scheduleReconnect();
+    return;
+  }
+  state.socket = socket;
+  socket.addEventListener("open", () => {
+    if (state.socket !== socket) return;
+    state.inputOfflineNotified = false;
+    state.remoteKeyboardDraft = "";
+    if (keyboardInput.value) syncKeyboardDraft();
+    setConnectionStatus("connected");
+    sendPing(socket);
+    state.heartbeatTimer = window.setInterval(() => sendPing(socket), 3000);
+    window.clearTimeout(state.stableTimer);
+    state.stableTimer = window.setTimeout(() => { state.reconnectAttempts = 0; }, 10_000);
+  });
+  socket.addEventListener("message", (event) => {
+    if (state.socket !== socket) return;
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message.type === "pong") {
+      const sentAt = state.pendingPings.get(String(message.id));
+      if (sentAt === undefined) return;
+      state.pendingPings.delete(String(message.id));
+      latencyValue.textContent = `${Math.round(performance.now() - sentAt)} ms`;
+    } else if (message.type === "timer_state") {
+      applyTimerState(message);
+    } else if (message.type === "command_result") {
+      handleCommandResult(message);
+    } else if (message.type === "system_error") {
+      showToast(message.message || "Windows sistem işlemi tamamlanamadı.", "warning");
+    }
+  });
+  socket.addEventListener("close", async () => {
+    if (state.socket !== socket) return;
+    state.socket = null;
+    resetInputUiAfterDisconnect();
+    clearHeartbeat();
+    window.clearTimeout(state.stableTimer);
+    state.stableTimer = null;
+    latencyValue.textContent = "— ms";
+    if (!state.appActive) return;
+    setConnectionStatus("disconnected");
+    const currentToken = localStorage.getItem(TOKEN_KEY);
+    if (!currentToken) {
+      showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
+      return;
+    }
+    const valid = await validateToken(currentToken);
+    if (!state.appActive) return;
+    if (valid === false) {
+      localStorage.removeItem(TOKEN_KEY);
+      showPairing("Cihaz yetkisi kaldırılmış. Devam etmek için yeniden eşleştirin.");
+      return;
+    }
+    scheduleReconnect();
+  });
+  socket.addEventListener("error", () => {});
+}
+
+function vibrateTap(duration = 10) {
+  if (typeof navigator.vibrate === "function") navigator.vibrate(duration);
+}
+
+function setDeckStatus(message, kind = "") {
+  deckStatus.textContent = message;
+  deckStatus.dataset.kind = kind;
+}
+
+function renderDeck() {
+  deckGrid.replaceChildren();
+  for (const button of state.deckButtons) {
+    const key = document.createElement("button");
+    key.type = "button";
+    key.className = "deck-key";
+    key.dataset.buttonId = button.id;
+    key.dataset.icon = button.icon;
+    key.style.setProperty("--key-color", /^#[0-9a-f]{6}$/i.test(button.color) ? button.color : "#69758f");
+    key.setAttribute("aria-label", state.deckEditing ? `${button.name} tuşunu sil` : button.name);
+    key.title = state.deckEditing ? `${button.name} — silmek için dokun` : button.name;
+    key.innerHTML = `<span class="deck-key-logo">${iconMarkup(button.icon)}</span>${state.deckEditing ? '<span class="deck-remove-mark" aria-hidden="true">×</span>' : ""}`;
+    key.disabled = state.deckSaving || !state.deckLoaded;
+    deckGrid.append(key);
+  }
+  deckGrid.classList.toggle("is-editing", state.deckEditing);
+  deckGrid.setAttribute("aria-busy", String(state.deckSaving));
+  deckEditToggle.disabled = state.deckSaving || !state.deckLoaded;
+  deckAddOpen.disabled = state.deckSaving || !state.deckLoaded || state.deckButtons.length >= 15;
+  deckEditToggle.setAttribute("aria-pressed", String(state.deckEditing));
+  deckEditToggle.setAttribute("aria-label", state.deckEditing ? "Deck düzenleme modunu kapat" : "Deck düzenleme modunu aç");
+  deckEditToggle.title = state.deckEditing ? "Düzenlemeyi bitir" : "Düzenle";
+}
+
+async function loadDeckConfig() {
+  if (!localStorage.getItem(TOKEN_KEY)) return;
+  state.deckLoaded = false;
+  renderDeck();
+  setDeckStatus("Tuşlar yükleniyor");
+  deckGrid.setAttribute("aria-busy", "true");
+  try {
+    const response = await fetch("/api/deck", { headers: authHeaders(), cache: "no-store" });
+    if (!response.ok) throw new Error(await readError(response, "Deck ayarları yüklenemedi."));
+    const config = await response.json();
+    if (!Array.isArray(config.buttons)) throw new Error("Deck ayar yanıtı geçersiz.");
+    state.deckButtons = config.buttons;
+    state.deckLoaded = true;
+    renderDeck();
+    setDeckStatus(`${state.deckButtons.length} tuş hazır`);
+  } catch (error) {
+    state.deckLoaded = true;
+    renderDeck();
+    setDeckStatus("Yükleme başarısız", "error");
+    showToast(error.message || "Deck ayarları yüklenemedi.", "warning");
+  } finally {
+    deckGrid.setAttribute("aria-busy", "false");
+  }
+}
+
+async function saveDeckButtons(buttons, successMessage) {
+  if (!state.deckLoaded || state.deckSaving) return false;
+  state.deckSaving = true;
+  renderDeck();
+  setDeckStatus("Kaydediliyor…");
+  try {
+    const response = await fetch("/api/deck", {
+      method: "PUT",
+      headers: authHeaders(true),
+      body: JSON.stringify({ buttons }),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(await readError(response, "Deck ayarları kaydedilemedi."));
+    const config = await response.json();
+    state.deckButtons = config.buttons;
+    renderDeck();
+    setDeckStatus(`${state.deckButtons.length} tuş hazır`, "success");
+    showToast(successMessage, "success");
+    return true;
+  } catch (error) {
+    setDeckStatus("Kaydedilemedi", "error");
+    showToast(error.message || "Deck ayarları kaydedilemedi.", "warning");
+    return false;
+  } finally {
+    state.deckSaving = false;
+    renderDeck();
+  }
+}
+
+function setDeckEditMode(enabled) {
+  state.deckEditing = enabled;
+  document.querySelector(".deck-case").classList.toggle("is-editing", enabled);
+  renderDeck();
+  if (enabled) showToast("Düzenleme açık: silmek istediğiniz tuşa dokunun.");
+}
+
+function openDialog(dialog) {
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeDialog(dialog) {
+  if (typeof dialog.close === "function" && dialog.open) dialog.close();
+  else dialog.removeAttribute("open");
+}
+
+function setEditorMessage(message = "", kind = "") {
+  appEditorMessage.textContent = message;
+  appEditorMessage.dataset.kind = kind;
+}
+
+function renderTemplates() {
+  templateGrid.replaceChildren();
+  for (const template of TEMPLATES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "template-button";
+    button.dataset.templateId = template.id;
+    button.style.setProperty("--key-color", template.color);
+    button.innerHTML = `<span class="template-icon">${iconMarkup(template.icon)}</span><span>${template.name}</span>`;
+    button.disabled = state.deckButtons.length >= 15 || state.deckSaving;
+    templateGrid.append(button);
+  }
+}
+
+function openEditor() {
+  if (!state.deckLoaded) return;
+  if (state.deckButtons.length >= 15) {
+    showToast("Deck en fazla 15 tuş içerebilir.", "warning");
+    return;
+  }
+  renderTemplates();
+  setEditorMessage();
+  openDialog(appEditor);
+}
+
+function uniqueId(name) {
+  const base = name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "custom-app";
+  let candidate = base;
+  let suffix = 2;
+  while (state.deckButtons.some((button) => button.id === candidate)) {
+    const ending = `-${suffix++}`;
+    candidate = `${base.slice(0, 40 - ending.length)}${ending}`;
+  }
+  return candidate;
+}
+
+async function addDeckButton(button) {
+  if (state.deckSaving) return;
+  if (state.deckButtons.length >= 15) {
+    showToast("Deck en fazla 15 tuş içerebilir.", "warning");
+    return;
+  }
+  if (state.deckButtons.some((item) => item.id === button.id)) {
+    setEditorMessage("Bu şablon zaten Deck'te bulunuyor.", "error");
+    return;
+  }
+  const saved = await saveDeckButtons([...state.deckButtons, button], `${button.name} Deck'e eklendi.`);
+  if (saved) closeDialog(appEditor);
+}
+
+document.addEventListener("click", async (event) => {
+  if (!(event.target instanceof Node) || !deckGrid.contains(event.target)) return;
+  const key = event.target instanceof Element ? event.target.closest(".deck-key[data-button-id]") : null;
+  if (!key || state.deckSaving) return;
+  const button = state.deckButtons.find((item) => item.id === key.dataset.buttonId);
+  if (!button) return;
+  if (state.deckEditing) {
+    if (!window.confirm(`${button.name} tuşu Deck'ten silinsin mi?`)) return;
+    const saved = await saveDeckButtons(state.deckButtons.filter((item) => item.id !== button.id), `${button.name} silindi.`);
+    if (saved && state.deckButtons.length === 0) setDeckEditMode(false);
+    return;
+  }
+  sendControlCommand({ type: "deck_action", button_id: button.id }, `${button.name} komutu PC'ye gönderildi.`);
+});
+
+deckEditToggle.addEventListener("click", () => setDeckEditMode(!state.deckEditing));
+deckAddOpen.addEventListener("click", openEditor);
+templateGrid.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-template-id]") : null;
+  if (!button) return;
+  const template = TEMPLATES.find((item) => item.id === button.dataset.templateId);
+  if (template) void addDeckButton({ ...template, action: { ...template.action } });
+});
+appEditorForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = document.querySelector("#app-name").value.trim();
+  const target = document.querySelector("#app-target").value.trim();
+  const color = document.querySelector("#app-color").value;
+  const icon = document.querySelector("#app-icon").value;
+  let action;
+  if (/^https?:\/\//i.test(target)) {
+    action = { type: "url", url: target };
+  } else if (/\.exe$/i.test(target)) {
+    action = { type: "executable", path: target };
+  } else {
+    setEditorMessage("Mutlak .exe yolu veya http/https adresi girin.", "error");
+    return;
+  }
+  const customButton = { id: uniqueId(name), name, icon, color, action };
+  await addDeckButton(customButton);
+  if (state.deckButtons.some((item) => item.id === customButton.id)) appEditorForm.reset();
+});
+
+document.querySelector("#power-open").addEventListener("click", () => openDialog(powerSheet));
+document.querySelector("#power-close").addEventListener("click", () => closeDialog(powerSheet));
+document.querySelector("#editor-close").addEventListener("click", () => closeDialog(appEditor));
+powerSheet.addEventListener("click", (event) => { if (event.target === powerSheet) closeDialog(powerSheet); });
+appEditor.addEventListener("click", (event) => { if (event.target === appEditor) closeDialog(appEditor); });
+
+document.querySelector("#timer-card").addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-minutes]") : null;
+  if (button) startTimer(Number(button.dataset.minutes));
+});
+
+function setTimerActionMessage(message) {
+  timerActionMessage.textContent = message;
+}
+
+function sendControlCommand(command, successMessage) {
+  const socket = state.socket;
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    setTimerActionMessage("Bilgisayar bağlantısı yok. Yeniden bağlanınca tekrar deneyin.");
+    showToast("Bilgisayara bağlı değilsiniz.", "warning");
+    return false;
+  }
+  const requestId = `${Date.now()}-${++state.commandSequence}`;
+  state.pendingCommands.set(requestId, { successMessage });
+  try {
+    socket.send(JSON.stringify({ ...command, request_id: requestId }));
+    vibrateTap();
+    return true;
+  } catch {
+    state.pendingCommands.delete(requestId);
+    showToast("Komut gönderilemedi. Bağlantıyı kontrol edin.", "warning");
+    return false;
+  }
+}
+
+function handleCommandResult(message) {
+  const request = typeof message.request_id === "string" ? state.pendingCommands.get(message.request_id) : null;
+  if (typeof message.request_id === "string") state.pendingCommands.delete(message.request_id);
+  if (message.ok) {
+    if (request?.successMessage) showToast(request.successMessage, "success");
+    return;
+  }
+  const errorMessage = typeof message.message === "string" ? message.message : "Komut çalıştırılamadı.";
+  setTimerActionMessage(errorMessage);
+  showToast(errorMessage, "warning");
+}
+
+function sendInputEvent(message) {
+  const socket = state.socket;
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    if (!state.inputOfflineNotified) {
+      showToast("Giriş kontrolü için bilgisayar bağlantısını bekleyin.", "warning");
+      state.inputOfflineNotified = true;
+    }
+    return false;
+  }
+  try {
+    socket.send(JSON.stringify(message));
+    if (message.type === "mouse_button" && message.action === "click") vibrateTap(10);
+    return true;
+  } catch {
+    if (!state.inputOfflineNotified) {
+      showToast("Giriş olayı gönderilemedi. Bağlantıyı kontrol edin.", "warning");
+      state.inputOfflineNotified = true;
+    }
+    return false;
+  }
+}
+
+function sendPointerMove(dx, dy) {
+  const scaledX = dx * state.sensitivity + state.moveRemainderX;
+  const scaledY = dy * state.sensitivity + state.moveRemainderY;
+  const relativeX = Math.trunc(scaledX);
+  const relativeY = Math.trunc(scaledY);
+  state.moveRemainderX = scaledX - relativeX;
+  state.moveRemainderY = scaledY - relativeY;
+  if (relativeX || relativeY) {
+    sendInputEvent({ type: "mouse_move", dx: relativeX, dy: relativeY });
+  }
+}
+
+function touchCenter() {
+  const points = [...state.touchPoints.values()];
+  if (!points.length) return null;
+  return {
+    x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+    y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+  };
+}
+
+function sendTouchScroll(dx, dy) {
+  state.scrollRemainderX -= dx * 3;
+  state.scrollRemainderY -= dy * 3;
+  const wheelX = Math.trunc(state.scrollRemainderX / 120) * 120;
+  const wheelY = Math.trunc(state.scrollRemainderY / 120) * 120;
+  state.scrollRemainderX -= wheelX;
+  state.scrollRemainderY -= wheelY;
+  if (wheelX || wheelY) {
+    if (state.gesture?.type === "two") state.gesture.moved = true;
+    sendInputEvent({ type: "mouse_scroll", dx: wheelX, dy: wheelY });
+  }
+}
+
+function touchpadPointerDown(event) {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  try { touchSurface.setPointerCapture(event.pointerId); } catch {}
+  state.touchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (state.touchPoints.size === 1) {
+    const now = performance.now();
+    const isDoubleTap = !state.dragLocked && state.lastTapAt > 0 && now - state.lastTapAt < 320;
+    state.gesture = {
+      type: "single",
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      moved: false,
+      doubleTap: isDoubleTap,
+      dragActive: isDoubleTap,
+    };
+    if (isDoubleTap) {
+      state.lastTapAt = 0;
+      sendInputEvent({ type: "mouse_button", button: "left", action: "down" });
+    }
+  } else if (state.touchPoints.size === 2) {
+    if (state.gesture?.type === "single" && state.gesture.dragActive) {
+      sendInputEvent({ type: "mouse_button", button: "left", action: "up" });
+    }
+    const center = touchCenter();
+    state.gesture = {
+      type: "two",
+      lastX: center.x,
+      lastY: center.y,
+      travelDistance: 0,
+      moved: false,
+      cancelled: false,
+    };
+    state.lastTapAt = 0;
+    state.scrollRemainderX = 0;
+    state.scrollRemainderY = 0;
+  } else {
+    state.gesture = { type: "ignored" };
+  }
+}
+
+function touchpadPointerMove(event) {
+  const point = state.touchPoints.get(event.pointerId);
+  if (!point) return;
+  const dx = event.clientX - point.x;
+  const dy = event.clientY - point.y;
+  point.x = event.clientX;
+  point.y = event.clientY;
+  const gesture = state.gesture;
+  if (gesture?.type === "single" && gesture.pointerId === event.pointerId) {
+    if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > 7) {
+      gesture.moved = true;
+    }
+    gesture.lastX = event.clientX;
+    gesture.lastY = event.clientY;
+    if (dx || dy) sendPointerMove(dx, dy);
+    return;
+  }
+  if (gesture?.type === "two" && state.touchPoints.size >= 2) {
+    const center = touchCenter();
+    const scrollX = center.x - gesture.lastX;
+    const scrollY = center.y - gesture.lastY;
+    gesture.lastX = center.x;
+    gesture.lastY = center.y;
+    gesture.travelDistance += Math.hypot(scrollX, scrollY);
+    if (gesture.travelDistance > 6) gesture.moved = true;
+    if (scrollX || scrollY) sendTouchScroll(scrollX, scrollY);
+  }
+}
+
+function touchpadPointerUp(event, cancelled = false) {
+  if (!state.touchPoints.has(event.pointerId)) return;
+  event.preventDefault();
+  const gesture = state.gesture;
+  state.touchPoints.delete(event.pointerId);
+  if (gesture?.type === "single" && gesture.pointerId === event.pointerId) {
+    if (gesture.dragActive && !state.dragLocked) {
+      sendInputEvent({ type: "mouse_button", button: "left", action: "up" });
+    } else if (!cancelled && !gesture.moved && !state.dragLocked) {
+      sendInputEvent({ type: "mouse_button", button: "left", action: "click" });
+      if (!gesture.doubleTap) state.lastTapAt = performance.now();
+    }
+    state.gesture = null;
+  } else if (gesture?.type === "two") {
+    if (cancelled) gesture.cancelled = true;
+    if (state.touchPoints.size === 0) {
+      if (!cancelled && !gesture.cancelled && !gesture.moved) {
+        sendInputEvent({ type: "mouse_button", button: "right", action: "click" });
+      }
+      state.gesture = null;
+    } else {
+      const remaining = touchCenter();
+      gesture.lastX = remaining.x;
+      gesture.lastY = remaining.y;
+    }
+  } else if (state.touchPoints.size === 0) {
+    state.gesture = null;
+  }
+}
+
+function cancelTouchpadGesture() {
+  if (state.gesture?.type === "single" && state.gesture.dragActive && !state.dragLocked) {
+    sendInputEvent({ type: "mouse_button", button: "left", action: "up" });
+  }
+  state.touchPoints.clear();
+  state.gesture = null;
+  state.moveRemainderX = 0;
+  state.moveRemainderY = 0;
+  state.scrollRemainderX = 0;
+  state.scrollRemainderY = 0;
+}
+
+function setDragLock(enabled) {
+  const shouldLock = Boolean(enabled);
+  if (state.dragLocked === shouldLock) return;
+  state.dragLocked = shouldLock;
+  dragLockButton.setAttribute("aria-pressed", String(shouldLock));
+  dragLockButton.classList.toggle("is-active", shouldLock);
+  if (state.gesture?.type === "single" && state.gesture.dragActive) {
+    state.gesture.dragActive = false;
+  }
+  sendInputEvent({ type: "mouse_button", button: "left", action: shouldLock ? "down" : "up" });
+}
+
+function setKeyboardPanelOpen(open) {
+  const shouldOpen = Boolean(open);
+  keyboardPanel.hidden = !shouldOpen;
+  keyboardToggle.setAttribute("aria-expanded", String(shouldOpen));
+  if (shouldOpen) keyboardInput.focus();
+  else keyboardInput.blur();
+}
+
+function syncKeyboardDraft() {
+  if (state.keyboardComposing) return;
+  const previous = Array.from(state.remoteKeyboardDraft);
+  const next = Array.from(keyboardInput.value);
+  let common = 0;
+  while (common < previous.length && common < next.length && previous[common] === next[common]) common += 1;
+  for (let index = common; index < previous.length; index += 1) {
+    sendInputEvent({ type: "key_special", key: "backspace" });
+  }
+  const addedText = next.slice(common).join("");
+  if (addedText) sendInputEvent({ type: "key_text", text: addedText });
+  state.remoteKeyboardDraft = keyboardInput.value;
+}
+
+function resetInputUiAfterDisconnect() {
+  state.inputOfflineNotified = false;
+  state.keyboardComposing = false;
+  state.dragLocked = false;
+  dragLockButton.setAttribute("aria-pressed", "false");
+  dragLockButton.classList.remove("is-active");
+  state.touchPoints.clear();
+  state.gesture = null;
+  state.lastTapAt = 0;
+  state.remoteKeyboardDraft = "";
+  keyboardInput.value = "";
+}
+
+touchSurface.addEventListener("pointerdown", touchpadPointerDown);
+touchSurface.addEventListener("pointermove", touchpadPointerMove);
+touchSurface.addEventListener("pointerup", (event) => touchpadPointerUp(event));
+touchSurface.addEventListener("pointercancel", (event) => touchpadPointerUp(event, true));
+touchSurface.addEventListener("lostpointercapture", (event) => touchpadPointerUp(event, true));
+
+document.querySelector("#touch-left-click").addEventListener("click", () => {
+  sendInputEvent({ type: "mouse_button", button: "left", action: "click" });
+});
+document.querySelector("#touch-right-click").addEventListener("click", () => {
+  sendInputEvent({ type: "mouse_button", button: "right", action: "click" });
+});
+dragLockButton.addEventListener("click", () => setDragLock(!state.dragLocked));
+function setSensitivity(value, persist = false) {
+  const nextValue = Number(value);
+  const min = Number(sensitivityRange.min);
+  const max = Number(sensitivityRange.max);
+  if (!Number.isFinite(nextValue) || nextValue < min || nextValue > max) return;
+  state.sensitivity = nextValue;
+  sensitivityRange.value = String(nextValue);
+  sensitivityValue.textContent = `${nextValue.toFixed(1)}×`;
+  if (persist) {
+    try { localStorage.setItem(SENSITIVITY_KEY, nextValue.toFixed(1)); } catch {}
+  }
+}
+function restoreSensitivity() {
+  let savedValue = null;
+  try { savedValue = localStorage.getItem(SENSITIVITY_KEY); } catch {}
+  setSensitivity(savedValue ?? sensitivityRange.value);
+}
+sensitivityRange.addEventListener("input", () => setSensitivity(sensitivityRange.value, true));
+keyboardToggle.addEventListener("click", () => setKeyboardPanelOpen(keyboardPanel.hidden));
+keyboardInput.addEventListener("compositionstart", () => { state.keyboardComposing = true; });
+keyboardInput.addEventListener("compositionend", () => {
+  state.keyboardComposing = false;
+  window.setTimeout(syncKeyboardDraft, 0);
+});
+keyboardInput.addEventListener("input", syncKeyboardDraft);
+keyboardInput.addEventListener("keydown", (event) => {
+  if (event.isComposing || state.keyboardComposing) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    sendInputEvent({ type: "key_special", key: "enter" });
+    keyboardInput.value = "";
+    state.remoteKeyboardDraft = "";
+  } else if (event.key === "Backspace" && keyboardInput.value.length === 0) {
+    event.preventDefault();
+    sendInputEvent({ type: "key_special", key: "backspace" });
+  }
+});
+windowToolbar.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-window-action]") : null;
+  if (!button) return;
+  const action = button.dataset.windowAction;
+  const labels = {
+    alt_tab: "Pencere değiştirildi.",
+    minimize: "Etkin pencere küçültüldü.",
+    maximize: "Pencere büyütüldü veya geri yüklendi.",
+    close: "Etkin pencereye güvenli kapatma isteği gönderildi.",
+    snap_left: "Pencere sola yaslandı.",
+    snap_right: "Pencere sağa yaslandı.",
+    move_monitor_next: "Pencere diğer monitöre taşındı.",
+  };
+  if (labels[action]) sendControlCommand({ type: "window_action", action }, labels[action]);
+});
+
+function screenPointerDown(event) {
+  if (!state.screenReady || (event.pointerType === "mouse" && event.button !== 0)) return;
+  event.preventDefault();
+  try { screenViewport.setPointerCapture(event.pointerId); } catch {}
+  state.screenPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (state.screenPointers.size === 1) {
+    state.screenGesture = {
+      type: "single",
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      startPanX: state.screenPanX,
+      startPanY: state.screenPanY,
+      moved: false,
+      longPressFired: false,
+    };
+    if (state.screenControlEnabled) {
+      state.screenLongPressTimer = window.setTimeout(() => {
+        const gesture = state.screenGesture;
+        if (gesture?.type !== "single" || gesture.pointerId !== event.pointerId || gesture.moved) return;
+        gesture.longPressFired = true;
+        state.screenLongPressTimer = null;
+        sendScreenClick(gesture.startX, gesture.startY, "right");
+      }, 600);
+    }
+  } else if (state.screenPointers.size === 2) {
+    window.clearTimeout(state.screenLongPressTimer);
+    state.screenLongPressTimer = null;
+    const points = [...state.screenPointers.values()];
+    const centerX = (points[0].x + points[1].x) / 2;
+    const centerY = (points[0].y + points[1].y) / 2;
+    state.screenGesture = {
+      type: "multi",
+      startDistance: Math.max(1, Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)),
+      startCenterX: centerX,
+      startCenterY: centerY,
+      startZoom: state.screenZoom,
+      startPanX: state.screenPanX,
+      startPanY: state.screenPanY,
+    };
+  } else {
+    window.clearTimeout(state.screenLongPressTimer);
+    state.screenLongPressTimer = null;
+    state.screenGesture = { type: "ignored" };
+  }
+}
+
+function screenPointerMove(event) {
+  const point = state.screenPointers.get(event.pointerId);
+  if (!point) return;
+  event.preventDefault();
+  point.x = event.clientX;
+  point.y = event.clientY;
+  const gesture = state.screenGesture;
+  if (gesture?.type === "single" && gesture.pointerId === event.pointerId) {
+    if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > 7) {
+      gesture.moved = true;
+      window.clearTimeout(state.screenLongPressTimer);
+      state.screenLongPressTimer = null;
+    }
+    if (gesture.moved && state.screenZoom > 1) {
+      state.screenPanX = gesture.startPanX + event.clientX - gesture.startX;
+      state.screenPanY = gesture.startPanY + event.clientY - gesture.startY;
+      applyScreenTransform();
+    }
+    return;
+  }
+  if (gesture?.type === "multi" && state.screenPointers.size >= 2) {
+    const points = [...state.screenPointers.values()].slice(0, 2);
+    const centerX = (points[0].x + points[1].x) / 2;
+    const centerY = (points[0].y + points[1].y) / 2;
+    const distance = Math.max(1, Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y));
+    state.screenZoom = Math.max(1, Math.min(4, gesture.startZoom * distance / gesture.startDistance));
+    state.screenPanX = gesture.startPanX + centerX - gesture.startCenterX;
+    state.screenPanY = gesture.startPanY + centerY - gesture.startCenterY;
+    applyScreenTransform();
+  }
+}
+
+function screenPointerUp(event, cancelled = false) {
+  if (!state.screenPointers.has(event.pointerId)) return;
+  event.preventDefault();
+  const gesture = state.screenGesture;
+  state.screenPointers.delete(event.pointerId);
+  if (gesture?.type === "single" && gesture.pointerId === event.pointerId) {
+    window.clearTimeout(state.screenLongPressTimer);
+    state.screenLongPressTimer = null;
+    if (!cancelled && !gesture.moved && !gesture.longPressFired && state.screenControlEnabled) {
+      sendScreenClick(event.clientX, event.clientY, "left");
+    }
+    state.screenGesture = null;
+  } else if (gesture?.type === "multi") {
+    if (state.screenPointers.size === 1 && !cancelled) {
+      const [pointerId, point] = [...state.screenPointers.entries()][0];
+      state.screenGesture = {
+        type: "single",
+        pointerId,
+        startX: point.x,
+        startY: point.y,
+        startPanX: state.screenPanX,
+        startPanY: state.screenPanY,
+        moved: true,
+        longPressFired: true,
+      };
+    } else if (state.screenPointers.size === 0 || cancelled) {
+      state.screenGesture = null;
+      state.screenPointers.clear();
+    }
+  } else if (!state.screenPointers.size) {
+    state.screenGesture = null;
+  }
+}
+
+screenViewport.addEventListener("pointerdown", screenPointerDown);
+screenViewport.addEventListener("pointermove", screenPointerMove);
+screenViewport.addEventListener("pointerup", (event) => screenPointerUp(event));
+screenViewport.addEventListener("pointercancel", (event) => screenPointerUp(event, true));
+screenViewport.addEventListener("lostpointercapture", (event) => screenPointerUp(event, true));
+screenViewport.addEventListener("contextmenu", (event) => event.preventDefault());
+function toggleScreenControl() {
+  setScreenControlEnabled(!state.screenControlEnabled);
+  if (!state.screenFullscreenActive) {
+    showToast(state.screenControlEnabled ? "Ekran kontrolü açıldı." : "Ekran yalnızca izleme modunda.");
+  }
+}
+screenControlToggle.addEventListener("click", toggleScreenControl);
+screenFullscreenControlToggle.addEventListener("click", toggleScreenControl);
+screenZoomReset.addEventListener("click", resetScreenZoom);
+screenFullscreenZoomReset.addEventListener("click", resetScreenZoom);
+screenFullscreenToggle.addEventListener("click", () => {
+  if (document.fullscreenElement === screenPanel) void exitScreenFullscreen();
+  else void enterScreenFullscreen();
+});
+screenFullscreenExit.addEventListener("click", () => void exitScreenFullscreen());
+document.addEventListener("fullscreenchange", () => {
+  const active = document.fullscreenElement === screenPanel;
+  state.screenFullscreenActive = active;
+  screenPanel.classList.toggle("is-fullscreen", active);
+  appShell.classList.toggle("is-screen-fullscreen", active);
+  screenFullscreenToggle.setAttribute("aria-label", active ? "Tam ekrandan çık" : "Yatay tam ekrana geç");
+  if (!active) {
+    unlockScreenOrientation();
+    restoreTimerPillAfterFullscreen();
+  }
+  state.screenPointers.clear();
+  state.screenGesture = null;
+  window.clearTimeout(state.screenLongPressTimer);
+  state.screenLongPressTimer = null;
+  refreshScreenGeometry();
+});
+window.addEventListener("resize", refreshScreenGeometry);
+window.addEventListener("orientationchange", refreshScreenGeometry);
+window.screen?.orientation?.addEventListener?.("change", refreshScreenGeometry);
+screenMonitorRefresh.addEventListener("click", async () => {
+  stopScreenStream();
+  state.screenMonitors = [];
+  const loaded = await refreshScreenMonitors();
+  if (loaded) void startScreenStream();
+});
+screenMonitorSelect.addEventListener("change", () => {
+  const nextId = Number(screenMonitorSelect.value);
+  if (!Number.isInteger(nextId) || nextId < 1) return;
+  state.selectedMonitorId = nextId;
+  writeScreenPreference(SCREEN_MONITOR_KEY, String(nextId));
+  stopScreenStream();
+  void startScreenStream();
+});
+screenProfileSelect.addEventListener("change", () => {
+  writeScreenPreference(SCREEN_PROFILE_KEY, screenProfileSelect.value);
+  stopScreenStream();
+  void startScreenStream();
+});
+screenCursorToggle.addEventListener("click", () => {
+  setScreenCursorEnabled(!state.screenCursorEnabled, true);
+  stopScreenStream();
+  void startScreenStream();
+});
+screenSideModeToggle.addEventListener("click", () => {
+  setScreenControlEnabled(false);
+  void enterScreenFullscreen();
+});
+
+function applyTimerState(message) {
+  const incomingVersion = message.state_version;
+  if (!Number.isSafeInteger(incomingVersion) || incomingVersion < state.timerStateVersion) return;
+  if (!Number.isSafeInteger(message.server_time)) return;
+  const isActive = typeof message.timer_id === "string"
+    && (message.mode === "normal" || message.mode === "forced")
+    && Number.isSafeInteger(message.target_timestamp);
+  const isInactive = message.timer_id === null && message.mode === null && message.target_timestamp === null;
+  if (!isActive && !isInactive) return;
+  state.timerStateVersion = incomingVersion;
+  state.serverOffsetMs = message.server_time - Date.now();
+  state.timerId = isActive ? message.timer_id : null;
+  state.timerMode = isActive ? message.mode : null;
+  state.timerTargetTimestamp = isActive ? message.target_timestamp : null;
+  timerPill.hidden = !isActive || !state.appActive;
+  appShell.classList.toggle("has-active-timer", isActive);
+  forcedWarning.hidden = state.selectedMode !== "forced" && state.timerMode !== "forced";
+  if (isActive) {
+    timerPillMode.textContent = state.timerMode === "forced" ? "Zorunlu" : "Normal";
+    setPillCorner(state.pillCorner);
+    setTimerActionMessage(`${state.timerMode === "forced" ? "Zorunlu" : "Normal"} kapatma zamanlayıcısı aktif.`);
+    renderTimerCountdown();
+  } else {
+    timerPill.classList.remove("is-urgent");
+    timerCountdown.textContent = "--:--";
+    setTimerActionMessage("Aktif kapatma zamanlayıcısı yok.");
+  }
+}
+
+function renderTimerCountdown() {
+  if (!Number.isSafeInteger(state.timerTargetTimestamp)) return;
+  const remainingMs = Math.max(0, state.timerTargetTimestamp - (Date.now() + state.serverOffsetMs));
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  timerCountdown.textContent = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  timerPill.classList.toggle("is-urgent", remainingMs < 60_000);
+}
+
+function setPillCorner(corner, persist = false) {
+  const corners = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+  if (!corners.has(corner)) return;
+  if (!document.querySelector("#panel-touchpad").hidden && corner.startsWith("top-")) {
+    corner = `bottom-${corner.endsWith("left") ? "left" : "right"}`;
+  }
+  state.pillCorner = corner;
+  timerPill.dataset.corner = corner;
+  timerPill.style.left = "";
+  timerPill.style.top = "";
+  timerPill.style.right = "";
+  timerPill.style.bottom = "";
+  if (persist) {
+    try { localStorage.setItem("pc-kontrol-timer-pill-corner", corner); } catch {}
+  }
+}
+
+function restorePillCorner() {
+  try {
+    const corner = localStorage.getItem("pc-kontrol-timer-pill-corner");
+    if (corner) setPillCorner(corner);
+  } catch { setPillCorner("bottom-right"); }
+}
+
+function startTimer(minutes) {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    setTimerActionMessage("Süre 1 ile 1440 dakika arasında olmalı.");
+    return;
+  }
+  setTimerActionMessage("Zamanlayıcı kuruluyor…");
+  sendControlCommand({ type: "timer_start", mode: state.selectedMode, minutes }, `${state.selectedMode === "forced" ? "Zorunlu" : "Normal"} kapatma zamanlayıcısı kuruldu.`);
+}
+
+function selectTimerMode(mode) {
+  if (mode !== "normal" && mode !== "forced") return;
+  state.selectedMode = mode;
+  for (const button of document.querySelectorAll(".mode-option")) {
+    const selected = button.dataset.mode === mode;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  }
+  forcedWarning.hidden = mode !== "forced" && state.timerMode !== "forced";
+  modeDescription.textContent = mode === "forced"
+    ? "Kaydedilmemiş işler kaybolabilir; iptal diğer sayaçları da durdurur."
+    : "Açık belgelerde Windows kapanışı bekletebilir veya uyarabilir.";
+}
+
+for (const button of document.querySelectorAll(".mode-option")) {
+  button.addEventListener("click", () => selectTimerMode(button.dataset.mode));
+}
+document.querySelector("#start-custom-timer").addEventListener("click", () => {
+  startTimer(Number(document.querySelector("#custom-minutes").value));
+});
+timerPill.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-timer-action]");
+  if (button?.dataset.timerAction === "extend") sendControlCommand({ type: "timer_extend" }, "Zamanlayıcıya 5 dakika eklendi.");
+  if (button?.dataset.timerAction === "cancel") sendControlCommand({ type: "timer_cancel" }, "Kapatma zamanlayıcısı iptal edildi.");
+});
+
+function beginShutdownHold() {
+  window.clearTimeout(state.holdTimer);
+  state.holdReady = false;
+  holdShutdownButton.classList.add("is-holding");
+  holdShutdownButton.classList.remove("is-armed");
+  state.holdTimer = window.setTimeout(() => {
+    state.holdReady = true;
+    state.holdTimer = null;
+    holdShutdownButton.classList.add("is-armed");
+    vibrateTap(22);
+  }, 1800);
+}
+function cancelShutdownHold() {
+  window.clearTimeout(state.holdTimer);
+  state.holdTimer = null;
+  state.holdReady = false;
+  holdShutdownButton.classList.remove("is-holding", "is-armed");
+}
+function finishShutdownHold() {
+  if (!holdShutdownButton.classList.contains("is-holding")) return;
+  const confirmedHold = state.holdReady;
+  cancelShutdownHold();
+  if (!confirmedHold) {
+    setTimerActionMessage("Onay için düğmeyi 2 saniye basılı tutun.");
+    return;
+  }
+  const confirmation = state.selectedMode === "forced"
+    ? "Zorunlu kapatma şimdi başlayacak. Kaydedilmemiş çalışmalar kaybolabilir. Devam edilsin mi?"
+    : "Windows normal kapatma işlemini şimdi başlatacak. Devam edilsin mi?";
+  if (!window.confirm(confirmation)) {
+    setTimerActionMessage("Anlık kapatma onaylanmadı.");
+    return;
+  }
+  sendControlCommand({ type: "shutdown_now", mode: state.selectedMode }, "Anlık kapatma isteği Windows'a gönderildi.");
+}
+holdShutdownButton.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  holdShutdownButton.setPointerCapture(event.pointerId);
+  beginShutdownHold();
+});
+holdShutdownButton.addEventListener("pointerup", finishShutdownHold);
+holdShutdownButton.addEventListener("pointercancel", cancelShutdownHold);
+holdShutdownButton.addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") && !event.repeat) { event.preventDefault(); beginShutdownHold(); }
+});
+holdShutdownButton.addEventListener("keyup", (event) => {
+  if (event.key === "Enter" || event.key === " ") { event.preventDefault(); finishShutdownHold(); }
+});
+holdShutdownButton.addEventListener("blur", cancelShutdownHold);
+
+function movePillWithKeyboard(event) {
+  const horizontal = state.pillCorner.endsWith("left") ? "left" : "right";
+  const vertical = state.pillCorner.startsWith("top") ? "top" : "bottom";
+  let nextHorizontal = horizontal;
+  let nextVertical = vertical;
+  if (event.key === "ArrowLeft") nextHorizontal = "left";
+  else if (event.key === "ArrowRight") nextHorizontal = "right";
+  else if (event.key === "ArrowUp") nextVertical = "top";
+  else if (event.key === "ArrowDown") nextVertical = "bottom";
+  else return;
+  event.preventDefault();
+  setPillCorner(`${nextVertical}-${nextHorizontal}`, true);
+}
+timerPillHandle.addEventListener("keydown", movePillWithKeyboard);
+timerPillHandle.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const rect = timerPill.getBoundingClientRect();
+  state.pillDrag = { pointerId: event.pointerId, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
+  timerPillHandle.setPointerCapture(event.pointerId);
+  timerPill.classList.add("is-dragging");
+  timerPill.dataset.corner = "free";
+  timerPill.style.right = "auto";
+  timerPill.style.bottom = "auto";
+  timerPill.style.left = `${rect.left}px`;
+  timerPill.style.top = `${rect.top}px`;
+});
+timerPillHandle.addEventListener("pointermove", (event) => {
+  if (!state.pillDrag || state.pillDrag.pointerId !== event.pointerId) return;
+  const rect = timerPill.getBoundingClientRect();
+  const navTop = document.querySelector(".bottom-nav").getBoundingClientRect().top;
+  const bottomLimit = navTop - rect.height - 8;
+  let minLeft = 8;
+  let maxLeft = Math.max(minLeft, window.innerWidth - rect.width - 8);
+  let minTop = document.querySelector(".connection-bar").getBoundingClientRect().bottom + 8;
+  let maxTop = bottomLimit;
+  const touchpadPanel = document.querySelector("#panel-touchpad");
+  if (!touchpadPanel.hidden) {
+    const surface = touchSurface.getBoundingClientRect();
+    const surfaceMinTop = surface.top + 8;
+    const surfaceMaxTop = Math.min(bottomLimit, surface.bottom - rect.height - 8);
+    if (surface.width >= rect.width + 16 && surfaceMaxTop >= surfaceMinTop) {
+      minLeft = surface.left + 8;
+      maxLeft = surface.right - rect.width - 8;
+      minTop = surfaceMinTop;
+      maxTop = surfaceMaxTop;
+    } else {
+      const toolbar = windowToolbar.getBoundingClientRect();
+      if (toolbar.height > 0) maxTop = Math.min(maxTop, toolbar.top - rect.height - 8);
+    }
+  }
+  const left = Math.min(maxLeft, Math.max(minLeft, event.clientX - state.pillDrag.offsetX));
+  const top = Math.min(maxTop, Math.max(minTop, event.clientY - state.pillDrag.offsetY));
+  timerPill.style.left = `${left}px`;
+  timerPill.style.top = `${top}px`;
+});
+function finishPillDrag(event) {
+  if (!state.pillDrag || state.pillDrag.pointerId !== event.pointerId) return;
+  state.pillDrag = null;
+  timerPill.classList.remove("is-dragging");
+  const rect = timerPill.getBoundingClientRect();
+  const horizontal = rect.left + rect.width / 2 < window.innerWidth / 2 ? "left" : "right";
+  const onTouchpad = !document.querySelector("#panel-touchpad").hidden;
+  const vertical = onTouchpad || rect.top + rect.height / 2 >= window.innerHeight / 2 ? "bottom" : "top";
+  setPillCorner(`${vertical}-${horizontal}`, true);
+}
+timerPillHandle.addEventListener("pointerup", finishPillDrag);
+timerPillHandle.addEventListener("pointercancel", finishPillDrag);
+
+pairingForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const code = pairingCode.value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    setPairingMessage("Lütfen 6 haneli kodu girin.");
+    pairingCode.focus();
+    return;
+  }
+  const submitButton = pairingForm.querySelector("button[type=submit]");
+  submitButton.disabled = true;
+  setPairingMessage("Bilgisayara güvenli bağlantı kuruluyor…", "info");
+  try {
+    const response = await fetch("/api/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      setPairingMessage(await readError(response, "Eşleştirme başarısız oldu."));
+      return;
+    }
+    const result = await response.json();
+    localStorage.setItem(TOKEN_KEY, result.device_token);
+    state.reconnectAttempts = 0;
+    showApp();
+    connectSocket();
+  } catch {
+    setPairingMessage("Sunucuya ulaşılamadı. Aynı ağa bağlı olduğunuzu kontrol edin.");
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+function setWakeToggle(enabled) {
+  wakeToggle.setAttribute("aria-checked", String(enabled));
+  wakeToggle.classList.toggle("is-on", enabled);
+}
+async function enableWakeLock(showFeedback = true) {
+  if (!window.isSecureContext) {
+    if (showFeedback) showToast("Ekranı açık tutma için HTTPS veya localhost gerekir. Telefonun yerel IP üzerinden HTTP bağlantısında bu özellik kullanılamaz.", "warning");
+    setWakeToggle(false);
+    return;
+  }
+  if (!("wakeLock" in navigator)) {
+    if (showFeedback) showToast("Bu tarayıcı Ekranı Açık Tut özelliğini desteklemiyor.", "warning");
+    setWakeToggle(false);
+    return;
+  }
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    state.wakeLock = lock;
+    state.wakeLockEnabled = true;
+    setWakeToggle(true);
+    lock.addEventListener("release", () => {
+      if (state.wakeLock === lock) state.wakeLock = null;
+      if (!state.wakeLockEnabled) setWakeToggle(false);
+    }, { once: true });
+    if (showFeedback) showToast("Ekran açık tutuluyor.", "success");
+  } catch (error) {
+    state.wakeLock = null;
+    state.wakeLockEnabled = false;
+    setWakeToggle(false);
+    if (showFeedback) showToast(error.name === "NotAllowedError" ? "Ekranı açık tutma izni verilemedi. Sayfanın görünür olduğundan emin olun." : "Ekranı açık tutma bu oturumda etkinleştirilemedi.", "warning");
+  }
+}
+async function disableWakeLock(showFeedback = true) {
+  state.wakeLockEnabled = false;
+  setWakeToggle(false);
+  const lock = state.wakeLock;
+  state.wakeLock = null;
+  if (lock) {
+    try { await lock.release(); } catch {}
+  }
+  if (showFeedback) showToast("Ekranı açık tutma kapatıldı.");
+}
+wakeToggle.addEventListener("click", () => {
+  if (state.wakeLockEnabled) void disableWakeLock();
+  else void enableWakeLock();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    if (state.wakeLockEnabled && !state.wakeLock) void enableWakeLock(false);
+    if (state.appActive && isLiveTabActive()) {
+      setScreenControlEnabled(false);
+      void startScreenStream();
+    }
+  } else {
+    stopScreenStream();
+  }
+});
+
+logoutButton.addEventListener("click", async () => {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) {
+    showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
+    return;
+  }
+  logoutButton.disabled = true;
+  try {
+    const response = await fetch("/api/unpair", { method: "POST", headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!response.ok && response.status !== 401) throw new Error(await readError(response, "Yetki kaldırılamadı."));
+    await disableWakeLock(false);
+    localStorage.removeItem(TOKEN_KEY);
+    showPairing(response.status === 401 ? "Cihaz yetkisi zaten geçersiz. Yeni kodla eşleştirin." : "Cihaz yetkisi kaldırıldı. Yeniden bağlanmak için yeni bir kod gerekir.");
+  } catch (error) {
+    showToast(error.message || "Sunucuya ulaşılamadı; cihaz yetkisi kaldırılmadı.", "warning");
+  } finally {
+    logoutButton.disabled = false;
+  }
+});
+
+for (const tab of document.querySelectorAll(".nav-tab")) {
+  tab.addEventListener("click", () => activateTab(tab));
+  tab.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const tabs = [...document.querySelectorAll(".nav-tab")];
+    const nextTab = tabs[(tabs.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    activateTab(nextTab);
+    nextTab.focus();
+  });
+}
+function activateTab(selectedTab) {
+  const enteringLive = selectedTab.dataset.tab === "live" && !isLiveTabActive();
+  if (selectedTab.dataset.tab !== "live") {
+    stopScreenStream();
+    if (document.fullscreenElement === screenPanel) void exitScreenFullscreen();
+  }
+  if (selectedTab.dataset.tab !== "touchpad") {
+    cancelTouchpadGesture();
+    setDragLock(false);
+    setKeyboardPanelOpen(false);
+  } else if (state.timerId) {
+    const horizontal = state.pillCorner.endsWith("left") ? "left" : "right";
+    setPillCorner(`bottom-${horizontal}`);
+  }
+  for (const tab of document.querySelectorAll(".nav-tab")) {
+    const selected = tab === selectedTab;
+    tab.classList.toggle("is-active", selected);
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  if (enteringLive) {
+    setScreenControlEnabled(false);
+    resetScreenZoom();
+    state.screenMonitors = [];
+    state.selectedMonitorId = null;
+    if (document.visibilityState === "visible") void startScreenStream();
+  }
+}
+
+async function initialize() {
+  updateConnectionType();
+  restoreSensitivity();
+  restoreScreenPreferences();
+  restorePillCorner();
+  selectTimerMode("normal");
+  window.setInterval(renderTimerCountdown, 1000);
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("/sw.js?v=10").catch(() => {});
+  }
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) {
+    showPairing();
+    return;
+  }
+  const valid = await validateToken(token);
+  if (valid === false) {
+    localStorage.removeItem(TOKEN_KEY);
+    showPairing("Kayıtlı cihaz yetkisi geçersiz. Sunucu terminalindeki kodla yeniden eşleştirin.");
+    return;
+  }
+  showApp();
+  connectSocket();
+}
+
+void initialize();

@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi import HTTPException
+
+from backend import main
+from backend.auth import PairingAuth
+from backend.deck_config import DeckConfigStore
+
+
+class DeckApiTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.temp_dir = TemporaryDirectory()
+        self.old_auth = main.auth_manager
+        self.old_deck_store = main.deck_config_store
+        self.auth = PairingAuth(Path(self.temp_dir.name) / "paired_devices.json")
+        pairing_code = self.auth.pairing_code
+        assert pairing_code is not None
+        self.token = self.auth.pair(pairing_code, "deck-api-test")
+        assert self.token is not None
+        main.auth_manager = self.auth
+        main.deck_config_store = DeckConfigStore(Path(self.temp_dir.name) / "deck_config.json")
+
+    async def asyncTearDown(self) -> None:
+        main.auth_manager = self.old_auth
+        main.deck_config_store = self.old_deck_store
+        self.temp_dir.cleanup()
+
+    async def test_get_and_put_require_a_valid_device_token(self) -> None:
+        for endpoint in (main.get_deck_config,):
+            with self.subTest(endpoint=endpoint.__name__):
+                with self.assertRaises(HTTPException) as context:
+                    await endpoint("Bearer invalid")
+                self.assertEqual(context.exception.status_code, 401)
+
+        payload = main.DeckSaveRequest(buttons=[])
+        with self.assertRaises(HTTPException) as context:
+            await main.save_deck_config(payload, "Bearer invalid")
+        self.assertEqual(context.exception.status_code, 401)
+
+    async def test_authenticated_put_persists_config_for_get(self) -> None:
+        button = {
+            "id": "custom-link",
+            "name": "Custom link",
+            "icon": "generic",
+            "color": "#345678",
+            "action": {"type": "url", "url": "https://example.com"},
+        }
+
+        saved = await main.save_deck_config(
+            main.DeckSaveRequest(buttons=[button]),
+            f"Bearer {self.token}",
+        )
+        loaded = await main.get_deck_config(f"Bearer {self.token}")
+
+        self.assertEqual(saved["buttons"], [button])
+        self.assertEqual(loaded, saved)
+
+    async def test_corrupt_config_can_be_repaired_by_authenticated_put(self) -> None:
+        main.deck_config_store.data_path.write_text("{broken", encoding="utf-8")
+
+        with self.assertRaises(HTTPException) as context:
+            await main.get_deck_config(f"Bearer {self.token}")
+        self.assertEqual(context.exception.status_code, 500)
+
+        button = {
+            "id": "repaired-link",
+            "name": "Repaired link",
+            "icon": "generic",
+            "color": "#345678",
+            "action": {"type": "url", "url": "https://example.com"},
+        }
+        saved = await main.save_deck_config(
+            main.DeckSaveRequest(buttons=[button]),
+            f"Bearer {self.token}",
+        )
+        self.assertEqual(saved["buttons"], [button])
+        self.assertEqual(await main.get_deck_config(f"Bearer {self.token}"), saved)
+
+    async def test_put_rejects_unsafe_config_without_replacing_previous(self) -> None:
+        current = await main.get_deck_config(f"Bearer {self.token}")
+        unsafe = {
+            "id": "unsafe-link",
+            "name": "Unsafe link",
+            "icon": "generic",
+            "color": "#123456",
+            "action": {"type": "url", "url": "javascript:alert(1)"},
+        }
+
+        with self.assertRaises(HTTPException) as context:
+            await main.save_deck_config(
+                main.DeckSaveRequest(buttons=[unsafe]),
+                f"Bearer {self.token}",
+            )
+
+        self.assertEqual(context.exception.status_code, 422)
+        self.assertEqual(await main.get_deck_config(f"Bearer {self.token}"), current)
+
+
+if __name__ == "__main__":
+    unittest.main()

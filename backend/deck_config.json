@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "buttons": [
+    {
+      "id": "discord",
+      "name": "Discord",
+      "icon": "discord",
+      "color": "#5865F2",
+      "action": {
+        "type": "builtin",
+        "action": "app.discord"
+      }
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "icon": "steam",
+      "color": "#66C0F4",
+      "action": {
+        "type": "builtin",
+        "action": "app.steam"
+      }
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games",
+      "icon": "epic",
+      "color": "#E5E7EB",
+      "action": {
+        "type": "builtin",
+        "action": "app.epic"
+      }
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "icon": "spotify",
+      "color": "#1DB954",
+      "action": {
+        "type": "builtin",
+        "action": "app.spotify"
+      }
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "icon": "youtube",
+      "color": "#FF0033",
+      "action": {
+        "type": "builtin",
+        "action": "web.youtube"
+      }
+    },
+    {
+      "id": "opera",
+      "name": "Opera GX",
+      "icon": "opera",
+      "color": "#FA1E4D",
+      "action": {
+        "type": "builtin",
+        "action": "app.opera"
+      }
+    },
+    {
+      "id": "volume-down",
+      "name": "Ses kıs",
+      "icon": "volume-down",
+      "color": "#5BC0EB",
+      "action": {
+        "type": "builtin",
+        "action": "media.volume_down"
+      }
+    },
+    {
+      "id": "volume-up",
+      "name": "Ses aç",
+      "icon": "volume-up",
+      "color": "#5BC0EB",
+      "action": {
+        "type": "builtin",
+        "action": "media.volume_up"
+      }
+    },
+    {
+      "id": "mute",
+      "name": "Sessize al",
+      "icon": "mute",
+      "color": "#F2B84B",
+      "action": {
+        "type": "builtin",
+        "action": "media.mute"
+      }
+    },
+    {
+      "id": "play-pause",
+      "name": "Oynat/Duraklat",
+      "icon": "play-pause",
+      "color": "#65D6AD",
+      "action": {
+        "type": "builtin",
+        "action": "media.play_pause"
+      }
+    },
+    {
+      "id": "capcut",
+      "name": "CapCut",
+      "icon": "capcut",
+      "color": "#25272B",
+      "action": {
+        "type": "builtin",
+        "action": "web.capcut"
+      }
+    }
+  ]
+}

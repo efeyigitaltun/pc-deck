@@ -1,0 +1,73 @@
+# Python bytecode, test and lint caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyre/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+.dmypy.json
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Local credentials, device registrations and runtime state
+.env
+.env.*
+paired_devices.json
+**/paired_devices.json
+timer_state.json
+**/timer_state.json
+*.token
+token.json
+tokens.json
+device_token.json
+local_token*
+
+# Local logs and temporary/export files
+*.log
+*.tmp
+*.temp
+*.zip
+*.bak
+*.orig
+*.swp
+*.swo
+*~
+tmp/
+temp/
+
+# Local TLS/private key material
+*.pem
+*.key
+*.p12
+*.pfx
+
+# External agent guidance, local workflow rules and editor settings
+.superpowers/
+.mobile-ui/
+.rules
+.zed/
+.vscode/
+.idea/
+.fleet/
+.history/
+
+# JavaScript dependencies and generated build output
+node_modules/
+build/
+dist/
+.cache/
+
+# Operating-system artifacts
+Thumbs.db
+Desktop.ini
+.DS_Store

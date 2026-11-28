@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ElementCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.elements: list[tuple[str, dict[str, str | None]]] = []
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        self.elements.append((tag, dict(attrs)))
+
+    def handle_data(self, data: str) -> None:
+        self.text.append(data)
+
+
+class FrontendContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        cls.js = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+        cls.css = (ROOT / "frontend" / "style.css").read_text(encoding="utf-8")
+        cls.service_worker = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
+        cls.deck_config = json.loads((ROOT / "backend" / "deck_config.json").read_text(encoding="utf-8"))
+        cls.parser = ElementCollector()
+        cls.parser.feed(cls.html)
+
+    def test_default_deck_has_all_requested_buttons(self) -> None:
+        button_ids = [button["id"] for button in self.deck_config["buttons"]]
+
+        self.assertGreaterEqual(len(button_ids), 10)
+        self.assertEqual(button_ids[:10], [
+            "discord", "steam", "epic", "spotify", "youtube", "opera",
+            "volume-down", "volume-up", "mute", "play-pause",
+        ])
+
+    def test_deck_brand_logos_are_local_valid_svg_assets(self) -> None:
+        icon_names = (
+            "discord", "steam", "epicgames", "operagx", "spotify", "youtube",
+            "twitch", "obsstudio", "whatsapp", "vscode",
+        )
+        for icon_name in icon_names:
+            with self.subTest(icon=icon_name):
+                asset_path = ROOT / "frontend" / "assets" / "icons" / f"{icon_name}.svg"
+                svg = asset_path.read_text(encoding="utf-8")
+                self.assertIn("<svg", svg)
+                self.assertRegex(svg, r'viewBox="[^"]+"')
+                self.assertIn(f"/assets/icons/{icon_name}.svg", self.js)
+                self.assertIn(f"/assets/icons/{icon_name}.svg", self.service_worker)
+
+    def test_timer_ui_has_both_modes_and_warning(self) -> None:
+        modes = {
+            attrs.get("data-mode")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("data-mode")
+        }
+        text = " ".join(self.parser.text).casefold()
+
+        self.assertEqual(modes, {"normal", "forced"})
+        self.assertIn("kaydedilmemiş", text)
+        self.assertIn("başka bekleyen kapatma", text)
+        self.assertIn("basılı tut", text)
+
+    def test_floating_capsule_is_global_and_has_timer_controls(self) -> None:
+        ids = {
+            attrs.get("id")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("id")
+        }
+        controls = {
+            attrs.get("data-timer-action")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("data-timer-action")
+        }
+
+        self.assertIn("timer-pill", ids)
+        self.assertGreater(self.html.index('id="timer-pill"'), self.html.index("</main>"))
+        self.assertIn("extend", controls)
+        self.assertIn("cancel", controls)
+        self.assertIn("timerStateVersion", self.js)
+
+    def test_frontend_uses_snapshot_version_and_request_protocol(self) -> None:
+        for message_type in ("deck_action", "timer_start", "timer_extend", "timer_cancel", "shutdown_now"):
+            with self.subTest(message_type=message_type):
+                self.assertIn(f'"{message_type}"', self.js)
+        self.assertIn("request_id", self.js)
+        self.assertIn("state_version", self.js)
+        self.assertIn("incomingVersion < state.timerStateVersion", self.js)
+
+    def test_action_delegation_and_assets_are_versioned(self) -> None:
+        self.assertIn('document.addEventListener("click"', self.js)
+        self.assertIn('type: "deck_action"', self.js)
+        self.assertIn("button_id", self.js)
+        self.assertIn('href="/style.css?v=10"', self.html)
+        self.assertIn('src="/app.js?v=10"', self.html)
+        self.assertIn("pc-kontrol-shell-v10", self.service_worker)
+        self.assertNotIn("<</div>p class=", self.html)
+
+    def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
+        ids = {
+            attrs.get("id")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("id")
+        }
+        text = " ".join(self.parser.text).casefold()
+
+        self.assertIn("deck-grid", ids)
+        self.assertIn("power-sheet", ids)
+        self.assertIn("app-editor", ids)
+        self.assertIn("power-open", ids)
+        self.assertIn("deck-edit-toggle", ids)
+        self.assertIn("twitch", text)
+        self.assertIn("obs", text)
+        self.assertIn("vscode", self.js)
+        for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
+            with self.subTest(logo=logo):
+                self.assertIn(f"{logo}:", self.js)
+        self.assertIn('register("/sw.js?v=10")', self.js)
+
+    def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
+        ids = {
+            attrs.get("id")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("id")
+        }
+        actions = {
+            attrs.get("data-window-action")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("data-window-action")
+        }
+
+        for element_id in (
+            "touch-surface", "sensitivity-control", "drag-lock", "keyboard-toggle",
+            "keyboard-input", "touch-left-click", "touch-right-click", "window-toolbar",
+        ):
+            with self.subTest(element_id=element_id):
+                self.assertIn(element_id, ids)
+        self.assertEqual(actions, {
+            "alt_tab", "minimize", "maximize", "close", "snap_left", "snap_right",
+            "move_monitor_next",
+        })
+        for message_type in (
+            "mouse_move", "mouse_button", "mouse_scroll", "key_text", "key_special", "window_action",
+        ):
+            with self.subTest(message_type=message_type):
+                self.assertIn(f'type: "{message_type}"', self.js)
+        self.assertRegex(self.css, r"\.touch-surface\s*\{[^}]*touch-action:\s*none")
+        scroll_sender = self.js.split("function sendTouchScroll(dx, dy) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("state.gesture.moved = true", scroll_sender)
+        pointer_move = self.js.split("function touchpadPointerMove(event) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("gesture.travelDistance += Math.hypot(scrollX, scrollY)", pointer_move)
+        self.assertIn("gesture.travelDistance > 6", pointer_move)
+        disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("state.keyboardComposing = false", disconnect_reset)
+        self.assertIn('register("/sw.js?v=10")', self.js)
+
+    def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
+        ids = {
+            attrs.get("id")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("id")
+        }
+        for element_id in (
+            "screen-monitor-select", "screen-monitor-refresh", "screen-profile-select",
+            "screen-control-toggle", "screen-zoom-reset", "screen-fps", "screen-viewport",
+            "screen-image", "screen-placeholder", "screen-status", "screen-fullscreen-toggle",
+            "screen-fullscreen-exit", "screen-fullscreen-control-toggle", "screen-fullscreen-zoom-reset",
+            "screen-canvas", "screen-cursor-toggle", "screen-side-mode", "screen-latency",
+        ):
+            with self.subTest(element_id=element_id):
+                self.assertIn(element_id, ids)
+        self.assertIn('const SCREEN_PROTOCOL = "pc-screen.v1"', self.js)
+        self.assertIn("/ws/screen", self.js)
+        self.assertIn("auth.${token}", self.js)
+        self.assertIn("/api/monitors", self.js)
+        self.assertIn("function startScreenStream()", self.js)
+        self.assertIn("function stopScreenStream()", self.js)
+        self.assertIn('type: "screen_click"', self.js)
+        self.assertIn("function screenPointToRatio(clientX, clientY)", self.js)
+        self.assertIn("function screenPointerDown(event)", self.js)
+        self.assertIn("function screenPointerMove(event)", self.js)
+        coordinate_mapping = self.js.split("function screenPointToRatio(clientX, clientY) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("activeElement.getBoundingClientRect()", coordinate_mapping)
+        self.assertIn("state.screenZoom", coordinate_mapping)
+        self.assertIn("(bounds.width - imageWidth) / 2", coordinate_mapping)
+        self.assertIn("naturalWidth - 1", coordinate_mapping)
+        self.assertIn("setScreenControlEnabled(false)", self.js)
+        self.assertIn('document.addEventListener("visibilitychange"', self.js)
+        self.assertIn('if (selectedTab.dataset.tab !== "live") {', self.js)
+        self.assertIn("stopScreenStream();", self.js)
+        self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
+        self.assertIn(".screen-canvas, .screen-image", self.css)
+        self.assertIn("object-fit: contain", self.css)
+        self.assertIn('register("/sw.js?v=10")', self.js)
+        self.assertIn("pc-kontrol-shell-v10", self.service_worker)
+        self.assertIn('"/style.css?v=10"', self.service_worker)
+        self.assertIn('"/app.js?v=10"', self.service_worker)
+
+    def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
+        for profile in ("smooth", "balanced", "text", "saver"):
+            with self.subTest(profile=profile):
+                self.assertIn(f'<option value="{profile}"', self.html)
+        self.assertIn('option.textContent = `Monitör ${monitor.id} (${displayRole})', self.js)
+        self.assertIn('const SCREEN_MONITOR_KEY = "pc-kontrol-screen-monitor"', self.js)
+        self.assertIn('const SCREEN_PROFILE_KEY = "pc-kontrol-screen-profile"', self.js)
+        self.assertIn('const SCREEN_CURSOR_KEY = "pc-kontrol-screen-cursor"', self.js)
+        self.assertIn("show_cursor: state.screenCursorEnabled", self.js)
+        self.assertIn("createImageBitmap(frame)", self.js)
+        self.assertIn("function renderScreenImageFallback", self.js)
+        self.assertIn('message.type === "screen_frame"', self.js)
+        self.assertIn('type: "ack", frame_id: frameId', self.js)
+        self.assertIn('type === "screen_metrics"', self.js)
+        self.assertIn('screenSideModeToggle.addEventListener("click"', self.js)
+        self.assertIn("setScreenControlEnabled(false);", self.js)
+
+    def test_canvas_click_coordinates_use_live_canvas_dimensions(self) -> None:
+        render = self.js.split("async function renderScreenFrame(frame, socket, generation) {", 1)[1].split("\n}", 1)[0]
+        dimensions = self.js.split("function getScreenDimensions() {", 1)[1].split("\n}", 1)[0]
+        coordinate_mapping = self.js.split("function screenPointToRatio(clientX, clientY) {", 1)[1].split("\n}", 1)[0]
+
+        self.assertIn("const frameWidth = bitmap.width", render)
+        self.assertLess(render.index("const frameWidth = bitmap.width"), render.index("bitmap.close()"))
+        self.assertIn("state.screenFrameWidth = frameWidth", render)
+        self.assertIn('state.screenRenderer === "canvas"', dimensions)
+        self.assertIn("screenCanvas.width", dimensions)
+        self.assertIn("screenCanvas.height", dimensions)
+        self.assertIn("screenViewport.getBoundingClientRect()", coordinate_mapping)
+        self.assertIn("activeElement.getBoundingClientRect()", coordinate_mapping)
+        self.assertIn("activeBounds.left - bounds.left", coordinate_mapping)
+        self.assertIn("activeBounds.top - bounds.top", coordinate_mapping)
+        self.assertIn("state.screenZoom", coordinate_mapping)
+
+    def test_canvas_screen_geometry_and_control_lock_behavior_numerically(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js is required for the browser-geometry regression test")
+        result = subprocess.run(
+            [node, str(ROOT / "tests" / "test_screen_geometry.js")],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Canvas coordinates", result.stdout)
+
+    def test_screen_control_unlock_sends_click_over_control_socket(self) -> None:
+        send_click = self.js.split("function sendScreenClick(clientX, clientY, button) {", 1)[1].split("\n}", 1)[0]
+        toggle = self.js.split("function toggleScreenControl() {", 1)[1].split("\n}", 1)[0]
+        side_mode = self.js.split('screenSideModeToggle.addEventListener("click", () => {', 1)[1].split("\n});", 1)[0]
+
+        self.assertIn('screenViewport.addEventListener("pointerdown", screenPointerDown)', self.js)
+        self.assertIn('screenViewport.addEventListener("pointerup", (event) => screenPointerUp(event))', self.js)
+        self.assertIn("!state.screenControlEnabled || !state.screenReady", send_click)
+        self.assertIn('type: "screen_click"', send_click)
+        self.assertIn("sendControlCommand({", send_click)
+        self.assertIn("state.socket", self.js.split("function sendControlCommand(command, successMessage) {", 1)[1].split("\n}", 1)[0])
+        self.assertIn("setScreenControlEnabled(!state.screenControlEnabled)", toggle)
+        self.assertIn('screenControlToggle.addEventListener("click", toggleScreenControl)', self.js)
+        self.assertIn("setScreenControlEnabled(false)", side_mode)
+        screen_start = self.js.split("async function startScreenStream() {", 1)[1].split("\n}", 1)[0]
+        screen_stop = self.js.split("function stopScreenStream() {", 1)[1].split("\n}", 1)[0]
+        control_send = self.js.split("function sendControlCommand(command, successMessage) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("state.screenSocket", screen_start)
+        self.assertIn("state.screenSocket", screen_stop)
+        self.assertNotIn("state.socket", screen_start)
+        self.assertNotIn("state.socket", screen_stop)
+        self.assertIn("const socket = state.socket", control_send)
+
+    def test_live_screen_fullscreen_reflows_and_keeps_timer_capsule_available(self) -> None:
+        self.assertIn("screenPanel.requestFullscreen()", self.js)
+        self.assertIn('orientation.lock("landscape")', self.js)
+        self.assertIn('document.addEventListener("fullscreenchange"', self.js)
+        self.assertIn('window.addEventListener("orientationchange"', self.js)
+        self.assertIn("window.screen?.orientation?.unlock?.()", self.js)
+        self.assertIn("screenPanel.append(timerPill)", self.js)
+        self.assertIn("restoreTimerPillAfterFullscreen()", self.js)
+        self.assertIn("#panel-live.is-fullscreen .screen-viewport", self.css)
+        self.assertIn("#panel-live.is-fullscreen .screen-fullscreen-controls", self.css)
+        self.assertIn("#panel-live.is-fullscreen > #timer-pill", self.css)
+
+    def test_touchpad_sensitivity_persists_and_uses_wider_range(self) -> None:
+        self.assertIn('const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity"', self.js)
+        self.assertIn("const DEFAULT_SENSITIVITY = 2.0", self.js)
+        self.assertIn("localStorage.setItem(SENSITIVITY_KEY", self.js)
+        self.assertIn('min="0.5" max="4.0" step="0.1" value="2.0"', self.html)
+
+    def test_touchpad_sizing_and_notifications_avoid_fixed_controls(self) -> None:
+        self.assertIn("flex: 1 1 auto", self.css)
+        self.assertIn("min-height: max(220px, 60%)", self.css)
+        self.assertIn("--timer-pill-clearance: 104px", self.css)
+        self.assertIn("navTop - rect.height - 8", self.js)
+        self.assertIn("surface.bottom - rect.height - 8", self.js)
+        self.assertRegex(self.css, r"\.toast\s*\{[^}]*position:\s*relative")
+        self.assertLess(self.html.index('id="toast"'), self.html.index('id="main-content"'))
+
+    def test_mobile_content_has_navigation_clearance_and_card_spacing(self) -> None:
+        self.assertRegex(
+            self.css,
+            r"\.main-content\s*\{[^}]*padding:\s*16px 16px calc\(96px \+ var\(--safe-bottom\)\)",
+        )
+        self.assertRegex(self.css, r"\.deck-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,")
+        self.assertRegex(self.css, r"@media\s*\(orientation:\s*landscape\)[^{]*\{[^}]*repeat\(5,")
+        self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*aspect-ratio:\s*1")
+        self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*border-radius:\s*16px")
+
+
+if __name__ == "__main__":
+    unittest.main()

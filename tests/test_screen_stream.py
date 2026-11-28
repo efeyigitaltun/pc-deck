@@ -10,6 +10,7 @@ from backend.screen_stream import (
     FrameChangeTracker,
     LatestFrameSlot,
     MonitorInfo,
+    MonitorUnavailableError,
     ScreenCapture,
     ScreenFrame,
     ScreenStreamError,
@@ -64,10 +65,9 @@ class FakeImageDraw:
 
 
 class FakeShot:
-    width = 2560
-    height = 1440
-    size = (width, height)
-    rgb = b"rgb-pixels"
+    def __init__(self, size: tuple[int, int] = (2560, 1440)) -> None:
+        self.size = size
+        self.rgb = b"rgb-pixels"
 
 
 class FakeMss:
@@ -78,6 +78,8 @@ class FakeMss:
             {"left": 0, "top": 0, "width": 2560, "height": 1440},
         ]
         self.grabbed: dict[str, int] | None = None
+        self.remove_monitor_on_grab = False
+        self.shot_size = (2560, 1440)
 
     def __enter__(self) -> Self:
         return self
@@ -87,7 +89,10 @@ class FakeMss:
 
     def grab(self, monitor: dict[str, int]) -> FakeShot:
         self.grabbed = monitor
-        return FakeShot()
+        if self.remove_monitor_on_grab:
+            self.monitors.pop()
+            raise OSError("Selected monitor was detached during capture")
+        return FakeShot(self.shot_size)
 
 
 class LatestFrameTests(unittest.IsolatedAsyncioTestCase):
@@ -154,16 +159,35 @@ class ScreenCaptureTests(unittest.TestCase):
             with self.subTest(monitor_id=monitor_id), self.assertRaises(ScreenStreamError):
                 self.capture.get_monitor(monitor_id)
 
+    def test_get_monitor_reports_monitor_removed_after_selection(self) -> None:
+        self.capture_instance.monitors.pop()
+
+        with self.assertRaises(MonitorUnavailableError):
+            self.capture.get_monitor(2)
+
+    def test_capture_reports_monitor_removed_after_selection(self) -> None:
+        self.capture_instance.monitors.pop()
+
+        with self.assertRaises(MonitorUnavailableError):
+            self.capture.capture_jpeg(2, "balanced")
+
+    def test_detaching_monitor_during_grab_reports_monitor_unavailable(self) -> None:
+        self.capture_instance.remove_monitor_on_grab = True
+
+        with self.assertRaises(MonitorUnavailableError):
+            self.capture.capture_jpeg(2, "balanced")
+
     def test_profiles_keep_frame_inside_bounds_and_encode_expected_quality(self) -> None:
         expected = {
-            "smooth": ((1280, 720), 30, 60),
-            "balanced": ((1280, 720), 15, 60),
-            "text": ((1920, 1080), 15, 75),
-            "saver": ((960, 540), 10, 45),
+            "smooth": ((1280, 720), 30, 60, (1280, 720)),
+            "balanced": ((1280, 720), 15, 60, (1280, 720)),
+            "text": ((1920, 1080), 15, 75, (1920, 1080)),
+            "saver": ((960, 540), 10, 45, (960, 540)),
+            "ultra_1080p30": ((3840, 1080), 30, 70, (1920, 1080)),
         }
         self.assertEqual(set(PROFILES), set(expected))
 
-        for name, (bounds, fps, quality) in expected.items():
+        for name, (bounds, fps, quality, output_size) in expected.items():
             with self.subTest(profile=name):
                 frame = self.capture.capture_jpeg(2, name, show_cursor=False)
                 self.assertEqual(frame, b"jpeg-frame")
@@ -175,13 +199,27 @@ class ScreenCaptureTests(unittest.TestCase):
                 if image is None:
                     self.fail("JPEG image was not created.")
                 self.assertEqual(image.thumbnail_size, bounds)
-                expected_width = bounds[0]
-                self.assertEqual((image.width, image.height), (expected_width, bounds[1]))
+                self.assertEqual(image.size, output_size)
                 self.assertEqual(image.saved["format"], "JPEG")
                 self.assertEqual(image.saved["quality"], quality)
                 self.assertEqual(image.saved["subsampling"], 2)
                 self.assertFalse(image.saved["optimize"])
-                self.assertEqual(fps, expected[name][1])
+                self.assertEqual(PROFILES[name].fps, fps)
+
+    def test_1080p30_profile_preserves_195_to_9_aspect_ratio(self) -> None:
+        self.capture_instance.shot_size = (2535, 1170)
+
+        self.capture.capture_jpeg(2, "ultra_1080p30", show_cursor=False)
+
+        image = self.image_module.last_image
+        self.assertIsNotNone(image)
+        if image is None:
+            self.fail("JPEG image was not created.")
+        self.assertEqual(image.thumbnail_size, (3840, 1080))
+        self.assertEqual(image.size, (2340, 1080))
+        self.assertEqual(image.saved["quality"], 70)
+        self.assertEqual(image.saved["subsampling"], 2)
+        self.assertFalse(image.saved["optimize"])
 
     def test_capture_rejects_invalid_profile_and_monitor_before_grab(self) -> None:
         with self.assertRaises(ScreenStreamError):

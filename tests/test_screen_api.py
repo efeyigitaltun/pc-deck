@@ -13,7 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from backend import main
 from backend.auth import PairingAuth
-from backend.screen_stream import ScreenStreamError
+from backend.screen_stream import MonitorUnavailableError, ScreenStreamError
 
 
 class FakeScreenCapture:
@@ -21,6 +21,7 @@ class FakeScreenCapture:
         self.capture_calls: list[tuple[int, str, bool]] = []
         self.on_capture = on_capture
         self.frame_number = 0
+        self.monitor_available = True
         self.monitor = {
             "id": 1,
             "width": 1920,
@@ -35,13 +36,17 @@ class FakeScreenCapture:
 
     def get_monitor(self, monitor_id):
         if monitor_id != 1:
-            raise ScreenStreamError("Seçilen monitör bulunamadı.")
+            raise ScreenStreamError("Seçilen monitör kimliği geçersiz.")
+        if not self.monitor_available:
+            raise MonitorUnavailableError("Seçilen monitör artık etkin değil.")
         return self.monitor
 
     def capture_jpeg(self, monitor_id, profile, show_cursor=True):
         self.capture_calls.append((monitor_id, profile, show_cursor))
         if self.on_capture:
             self.on_capture()
+        if not self.monitor_available:
+            raise MonitorUnavailableError("Seçilen monitör artık etkin değil.")
         self.frame_number += 1
         return f"jpeg-frame-{self.frame_number}".encode()
 
@@ -141,6 +146,20 @@ class ScreenApiTests(unittest.IsolatedAsyncioTestCase):
             (1, "balanced", False),
         )
 
+    async def test_1080p30_profile_is_accepted_and_announced(self) -> None:
+        socket = FakeScreenWebSocket(
+            f"pc-screen.v1, auth.{self.token}",
+            {"type": "start", "monitor_id": 1, "profile": "ultra_1080p30"},
+        )
+
+        await main.screen_socket(socket)
+
+        ready = next(message for message in socket.sent_json if message["type"] == "screen_ready")
+        self.assertEqual(ready["profile"], "ultra_1080p30")
+        self.assertEqual(ready["fps"], 30)
+        self.assertEqual(ready["jpeg_quality"], 70)
+        self.assertEqual(self.capture.capture_calls[0], (1, "ultra_1080p30", True))
+
     async def test_screen_socket_requires_protocol_and_valid_token_before_accept(self) -> None:
         missing_protocol = FakeScreenWebSocket(f"auth.{self.token}")
         await main.screen_socket(missing_protocol)
@@ -204,7 +223,6 @@ class ScreenApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_start_messages_close_without_capturing(self) -> None:
         invalid_starts = [
             {"type": "start", "monitor_id": True, "profile": "balanced"},
-            {"type": "start", "monitor_id": 9, "profile": "balanced"},
             {"type": "start", "monitor_id": 1, "profile": "ultra"},
             {"type": "start", "monitor_id": 1, "profile": "balanced", "extra": True},
             {"type": "start", "monitor_id": 1, "profile": "balanced", "show_cursor": "yes"},
@@ -218,6 +236,43 @@ class ScreenApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(socket.close_code, 1008)
                 self.assertEqual(socket.sent_bytes, [])
         self.assertEqual(self.capture.capture_calls, [])
+
+    async def test_monitor_removed_before_capture_reports_error_and_closes_cleanly(self) -> None:
+        self.capture.monitor_available = False
+        socket = FakeScreenWebSocket(
+            f"pc-screen.v1, auth.{self.token}",
+            {"type": "start", "monitor_id": 1, "profile": "balanced"},
+        )
+
+        await main.screen_socket(socket)
+
+        self.assertIn({
+            "type": "screen_error",
+            "code": "monitor_unavailable",
+            "message": "Seçilen monitör artık etkin değil.",
+        }, socket.sent_json)
+        self.assertEqual(socket.close_code, 1000)
+        self.assertEqual(socket.close_reason, "Selected monitor unavailable")
+        self.assertFalse(any(message["type"] == "screen_ready" for message in socket.sent_json))
+
+    async def test_monitor_removed_during_capture_reports_error_and_closes_cleanly(self) -> None:
+        self.capture.on_capture = lambda: setattr(self.capture, "monitor_available", False)
+        socket = FakeScreenWebSocket(
+            f"pc-screen.v1, auth.{self.token}",
+            {"type": "start", "monitor_id": 1, "profile": "balanced"},
+        )
+
+        await main.screen_socket(socket)
+
+        self.assertIn({
+            "type": "screen_error",
+            "code": "monitor_unavailable",
+            "message": "Seçilen monitör artık etkin değil.",
+        }, socket.sent_json)
+        self.assertEqual(socket.close_code, 1000)
+        self.assertEqual(socket.close_reason, "Selected monitor unavailable")
+        self.assertEqual(socket.sent_bytes, [])
+        self.assertNotIn(socket, main.active_screen_websockets)
 
     async def test_revoked_token_during_capture_does_not_send_frame(self) -> None:
         self.capture.on_capture = lambda: self.auth.revoke(self.token)

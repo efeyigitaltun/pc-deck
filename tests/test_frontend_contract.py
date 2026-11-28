@@ -100,9 +100,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=10"', self.html)
-        self.assertIn('src="/app.js?v=10"', self.html)
-        self.assertIn("pc-kontrol-shell-v10", self.service_worker)
+        self.assertIn('href="/style.css?v=13"', self.html)
+        self.assertIn('src="/app.js?v=13"', self.html)
+        self.assertIn("pc-kontrol-shell-v13", self.service_worker)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -124,7 +124,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=10")', self.js)
+        self.assertIn('register("/sw.js?v=13")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -161,7 +161,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=10")', self.js)
+        self.assertIn('register("/sw.js?v=13")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -200,19 +200,22 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=10")', self.js)
-        self.assertIn("pc-kontrol-shell-v10", self.service_worker)
-        self.assertIn('"/style.css?v=10"', self.service_worker)
-        self.assertIn('"/app.js?v=10"', self.service_worker)
+        self.assertIn('register("/sw.js?v=13")', self.js)
+        self.assertIn("pc-kontrol-shell-v13", self.service_worker)
+        self.assertIn('"/style.css?v=13"', self.service_worker)
+        self.assertIn('"/app.js?v=13"', self.service_worker)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
-        for profile in ("smooth", "balanced", "text", "saver"):
+        for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30"):
             with self.subTest(profile=profile):
                 self.assertIn(f'<option value="{profile}"', self.html)
         self.assertIn('option.textContent = `Monitör ${monitor.id} (${displayRole})', self.js)
         self.assertIn('const SCREEN_MONITOR_KEY = "pc-kontrol-screen-monitor"', self.js)
         self.assertIn('const SCREEN_PROFILE_KEY = "pc-kontrol-screen-profile"', self.js)
         self.assertIn('const SCREEN_CURSOR_KEY = "pc-kontrol-screen-cursor"', self.js)
+        self.assertIn('value="ultra_1080p30">1080p / 30 FPS (Yüksek)', self.html)
+        self.assertIn("screenProfileSelect.value = profile", self.js)
+        self.assertIn("writeScreenPreference(SCREEN_PROFILE_KEY, screenProfileSelect.value)", self.js)
         self.assertIn("show_cursor: state.screenCursorEnabled", self.js)
         self.assertIn("createImageBitmap(frame)", self.js)
         self.assertIn("function renderScreenImageFallback", self.js)
@@ -221,6 +224,22 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('type === "screen_metrics"', self.js)
         self.assertIn('screenSideModeToggle.addEventListener("click"', self.js)
         self.assertIn("setScreenControlEnabled(false);", self.js)
+
+    def test_monitor_loss_notifies_refreshes_and_restarts_on_fallback(self) -> None:
+        self.assertIn('message.code === "monitor_unavailable"', self.js)
+        recovery = self.js.split(
+            "async function recoverFromUnavailableMonitor(socket, generation) {", 1
+        )[1].split("function updateRenderedFps()", 1)[0]
+        refresh = self.js.split("async function refreshScreenMonitors() {", 1)[1].split(
+            "function stopScreenStream()", 1
+        )[0]
+        self.assertIn("screenConnectionIsCurrent(socket, generation)", recovery)
+        self.assertIn(
+            'showToast("Seçilen monitör artık etkin değil; etkin ekrana geçiliyor.", "info")', recovery
+        )
+        self.assertIn("await refreshScreenMonitors()", recovery)
+        self.assertIn("void startScreenStream()", recovery)
+        self.assertIn("monitors.find((monitor) => monitor.is_primary) || monitors[0]", refresh)
 
     def test_canvas_click_coordinates_use_live_canvas_dimensions(self) -> None:
         render = self.js.split("async function renderScreenFrame(frame, socket, generation) {", 1)[1].split("\n}", 1)[0]
@@ -312,6 +331,27 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"@media\s*\(orientation:\s*landscape\)[^{]*\{[^}]*repeat\(5,")
         self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*aspect-ratio:\s*1")
         self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*border-radius:\s*16px")
+
+    def test_bottom_navigation_has_three_equal_tabs_at_393px(self) -> None:
+        tabs = [
+            attrs.get("data-tab")
+            for tag, attrs in self.parser.elements
+            if tag == "button" and attrs.get("role") == "tab"
+        ]
+        self.assertEqual(tabs, ["deck", "touchpad", "live"])
+        self.assertNotIn('id="tab-side"', self.html)
+        self.assertNotIn('id="panel-side"', self.html)
+        self.assertNotIn("Sonraki fazda", self.html)
+        self.assertIn('id="screen-side-mode"', self.html)
+
+        nav_rule = self.css.split(".bottom-nav {", 1)[1].split("}", 1)[0]
+        self.assertIn("grid-template-columns: repeat(3, 1fr)", nav_rule)
+        self.assertIn("gap: 2px", nav_rule)
+        self.assertIn("padding: 7px 9px", nav_rule)
+        self.assertIn("* { box-sizing: border-box; }", self.css)
+        available_width = 393 - 2 * 9 - 2 * 2
+        self.assertAlmostEqual(available_width / 3, 123.67, places=2)
+        self.assertIn("screenSideModeToggle.addEventListener", self.js)
 
 
 if __name__ == "__main__":

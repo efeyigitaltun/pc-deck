@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=10">
+    <link rel="stylesheet" href="/style.css?v=13">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -145,7 +145,7 @@
               <select id="screen-monitor-select" aria-label="Monitör seç" disabled><option value="">Monitörler yükleniyor…</option></select>
               <button id="screen-monitor-refresh" class="screen-icon-button" type="button" aria-label="Monitör listesini yenile" title="Monitörleri yenile"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 9a7 7 0 0112-2L20 12M4 12l2.5 5a7 7 0 0012-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
               <label class="sr-only" for="screen-profile-select">Yayın kalitesi</label>
-              <select id="screen-profile-select" aria-label="Yayın kalitesi"><option value="smooth">Akıcı · 720p / 30 FPS</option><option value="balanced" selected>Dengeli · 720p / 15 FPS</option><option value="text">Net metin · 1080p / 15 FPS</option><option value="saver">Tasarruf · 540p / 10 FPS</option></select>
+              <select id="screen-profile-select" aria-label="Yayın kalitesi"><option value="smooth">Akıcı · 720p / 30 FPS</option><option value="balanced" selected>Dengeli · 720p / 15 FPS</option><option value="text">Net metin · 1080p / 15 FPS</option><option value="ultra_1080p30">1080p / 30 FPS (Yüksek)</option><option value="saver">Tasarruf · 540p / 10 FPS</option></select>
             </div>
             <div class="screen-tools">
               <div class="screen-primary-tools">
@@ -171,10 +171,6 @@
             <button id="screen-fullscreen-control-toggle" class="fullscreen-control-button" type="button" aria-pressed="false" aria-label="Sadece izleme kilidi açık" title="Dokunmatik kilidi"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 018 0v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
             <button id="screen-fullscreen-zoom-reset" class="fullscreen-control-button" type="button" aria-label="Yakınlaştırmayı sıfırla" title="Zoom sıfırla"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 10-2.34 5.66L21 20m-9-13v8m-4-4h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
-        </section>
-
-        <section id="panel-side" class="tab-panel placeholder-panel" role="tabpanel" aria-labelledby="tab-side" hidden>
-          <div class="placeholder-card"><div class="placeholder-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><rect x="6" y="8" width="36" height="32" rx="5" stroke="currentColor" stroke-width="2" /><path d="M27 8v32M13 17h7m-7 7h7m-7 7h7" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></div><p class="eyebrow">EK ÇALIŞMA ALANI</p><h2>Yan Ekran</h2><p class="muted">Telefonunuzu ek kontrol paneli olarak kullanma araçları burada yer alacak.</p><span class="coming-soon"><span></span> Sonraki fazda</span></div>
         </section>
       </main>
 
@@ -222,10 +218,9 @@
         <button id="tab-deck" class="nav-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-deck" data-tab="deck"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="4" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="4" y="14" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="14" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/></svg><span>Deck</span></button>
         <button id="tab-touchpad" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-touchpad" data-tab="touchpad" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="3.5" stroke="currentColor" stroke-width="1.7"/><path d="M6 9h12M12 2.5V9" stroke="currentColor" stroke-width="1.7"/></svg><span>Touchpad</span></button>
         <button id="tab-live" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-live" data-tab="live" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="19" height="14" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M8 21h8m-4-3v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Canlı Ekran</span></button>
-        <button id="tab-side" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-side" data-tab="side" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M14 4v16M7 8h4M7 12h4M7 16h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Yan Ekran</span></button>
       </nav>
     </div>
 
-    <script src="/app.js?v=10" defer></script>
+    <script src="/app.js?v=13" defer></script>
   </body>
 </html>

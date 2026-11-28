@@ -518,6 +518,16 @@ function screenConnectionIsCurrent(socket, generation) {
   return state.screenSocket === socket && generation === state.screenGeneration;
 }
 
+async function recoverFromUnavailableMonitor(socket, generation) {
+  if (!screenConnectionIsCurrent(socket, generation)) return;
+  showToast("Seçilen monitör artık etkin değil; etkin ekrana geçiliyor.", "info");
+  stopScreenStream();
+  state.screenMonitors = [];
+  if (!(await refreshScreenMonitors())) return;
+  if (!state.appActive || !isLiveTabActive() || document.visibilityState !== "visible") return;
+  void startScreenStream();
+}
+
 function updateRenderedFps() {
   const now = performance.now();
   state.screenFrameCount += 1;
@@ -677,7 +687,11 @@ async function startScreenStream() {
             screenLatency.textContent = `${Math.max(0, Math.round(message.latency_ms))} ms`;
           }
         } else if (message.type === "screen_error") {
-          setScreenStatus(message.message || "Ekran yayını hatası.");
+          if (message.code === "monitor_unavailable") {
+            void recoverFromUnavailableMonitor(socket, generation);
+          } else {
+            setScreenStatus(message.message || "Ekran yayını hatası.");
+          }
         }
         return;
       }
@@ -1950,7 +1964,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=10").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=13").catch(() => {});
   }
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) {

@@ -34,12 +34,17 @@ PROFILES: dict[str, ScreenProfile] = {
     "smooth": ScreenProfile(max_width=1280, max_height=720, fps=30, jpeg_quality=60),
     "balanced": ScreenProfile(max_width=1280, max_height=720, fps=15, jpeg_quality=60),
     "text": ScreenProfile(max_width=1920, max_height=1080, fps=15, jpeg_quality=75),
+    "ultra_1080p30": ScreenProfile(max_width=3840, max_height=1080, fps=30, jpeg_quality=70),
     "saver": ScreenProfile(max_width=960, max_height=540, fps=10, jpeg_quality=45),
 }
 
 
 class ScreenStreamError(ValueError):
     """An invalid monitor/profile or an unavailable screen-capture API."""
+
+
+class MonitorUnavailableError(ScreenStreamError):
+    """The selected monitor is no longer part of the active desktop."""
 
 
 @dataclass(frozen=True)
@@ -247,7 +252,7 @@ class ScreenCapture:
         for monitor in self.list_monitors():
             if monitor["id"] == monitor_id:
                 return monitor
-        raise ScreenStreamError("Seçilen monitör bulunamadı.")
+        raise MonitorUnavailableError("Seçilen monitör artık etkin değil.")
 
     def _image_draw_api(self):
         if self._image_draw_module is not None:
@@ -270,7 +275,7 @@ class ScreenCapture:
             with self._open_capture() as capture:
                 monitors = capture.monitors
                 if monitor_id >= len(monitors):
-                    raise ScreenStreamError("Seçilen monitör bulunamadı.")
+                    raise MonitorUnavailableError("Seçilen monitör artık etkin değil.")
                 monitor = monitors[monitor_id]
                 monitor_info = self._monitor_info(monitor_id, monitor)
                 shot = capture.grab(monitor)
@@ -307,4 +312,12 @@ class ScreenCapture:
         except ScreenStreamError:
             raise
         except Exception as exc:
+            try:
+                monitor_still_active = any(
+                    monitor["id"] == monitor_id for monitor in self.list_monitors()
+                )
+            except ScreenStreamError:
+                monitor_still_active = True
+            if not monitor_still_active:
+                raise MonitorUnavailableError("Seçilen monitör artık etkin değil.") from exc
             raise ScreenStreamError("Ekran görüntüsü yakalanamadı veya JPEG'e çevrilemedi.") from exc

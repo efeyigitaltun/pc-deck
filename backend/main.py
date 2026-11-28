@@ -32,6 +32,7 @@ from .screen_stream import (
     PROFILES,
     FrameChangeTracker,
     LatestFrameSlot,
+    MonitorUnavailableError,
     ScreenCapture,
     ScreenFrame,
     ScreenStreamError,
@@ -546,6 +547,24 @@ async def screen_socket(websocket: WebSocket) -> None:
     capture = screen_capture
     frame_slot: LatestFrameSlot | None = None
     capture_task: asyncio.Task[None] | None = None
+
+    async def close_for_capture_error(error: ScreenStreamError) -> None:
+        if isinstance(error, MonitorUnavailableError):
+            logger.info("Seçili monitör etkin değil; ekran yayını sonlandırılıyor")
+            await websocket.send_json({
+                "type": "screen_error",
+                "code": "monitor_unavailable",
+                "message": "Seçilen monitör artık etkin değil.",
+            })
+            await websocket.close(code=1000, reason="Selected monitor unavailable")
+            return
+        logger.error(
+            "Ekran akışı üreticisi başarısız oldu: %s",
+            error,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        await websocket.close(code=1011, reason="Screen capture failed")
+
     try:
         if not auth_manager.is_valid(token):
             await websocket.close(code=1008, reason="Authorization revoked")
@@ -563,8 +582,16 @@ async def screen_socket(websocket: WebSocket) -> None:
         try:
             config = json.loads(config_text)
             monitor_id, profile_name, show_cursor = parse_screen_start(config)
-            monitor = await asyncio.to_thread(capture.get_monitor, monitor_id)
         except (json.JSONDecodeError, ScreenStreamError) as exc:
+            logger.info("Ekran yayını başlatma isteği reddedildi: %s", exc)
+            await websocket.close(code=1008, reason="Invalid screen configuration")
+            return
+        try:
+            monitor = await asyncio.to_thread(capture.get_monitor, monitor_id)
+        except MonitorUnavailableError as exc:
+            await close_for_capture_error(exc)
+            return
+        except ScreenStreamError as exc:
             logger.info("Ekran yayını başlatma isteği reddedildi: %s", exc)
             await websocket.close(code=1008, reason="Invalid screen configuration")
             return
@@ -612,10 +639,13 @@ async def screen_socket(websocket: WebSocket) -> None:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.exception("Ekran görüntüsü yakalama başarısız")
-                stream_error = exc if isinstance(exc, ScreenStreamError) else ScreenStreamError(
-                    "Ekran görüntüsü yakalanamadı."
-                )
+                if isinstance(exc, MonitorUnavailableError):
+                    stream_error = exc
+                else:
+                    logger.exception("Ekran görüntüsü yakalama başarısız")
+                    stream_error = exc if isinstance(exc, ScreenStreamError) else ScreenStreamError(
+                        "Ekran görüntüsü yakalanamadı."
+                    )
                 frame_slot.close(stream_error)
             else:
                 frame_slot.close()
@@ -627,9 +657,8 @@ async def screen_socket(websocket: WebSocket) -> None:
                 return
             try:
                 frame = await frame_slot.take()
-            except ScreenStreamError:
-                logger.exception("Ekran akışı üreticisi başarısız oldu")
-                await websocket.close(code=1011, reason="Screen capture failed")
+            except ScreenStreamError as exc:
+                await close_for_capture_error(exc)
                 return
             if frame is None:
                 code = 1008 if not auth_manager.is_valid(token) else 1011
@@ -658,8 +687,8 @@ async def screen_socket(websocket: WebSocket) -> None:
                     else:
                         try:
                             await frame_slot.take()
-                        except ScreenStreamError:
-                            await websocket.close(code=1011, reason="Screen capture failed")
+                        except ScreenStreamError as exc:
+                            await close_for_capture_error(exc)
                         else:
                             await websocket.close(code=1011, reason="Screen capture stopped")
                 else:

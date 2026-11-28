@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
+from .paths import data_file_path
+
 logger = logging.getLogger(__name__)
 
 
@@ -61,7 +63,7 @@ class TimerManager:
         run_sync: Callable[..., Awaitable[Any]] = _run_in_thread,
     ) -> None:
         self.controller = controller
-        self.data_path = data_path or Path(__file__).with_name("timer_state.json")
+        self.data_path = data_path or data_file_path("timer_state.json")
         self._broadcast = broadcast or self._noop_broadcast
         self._clock = clock
         self._sleep = sleep

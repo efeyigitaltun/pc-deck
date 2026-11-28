@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .paths import data_file_path
+
 
 class PairingRateLimited(Exception):
     """Raised when a client has exceeded the pairing-code attempt limit."""
@@ -27,7 +29,7 @@ class PairingAuth:
     LOCKOUT_SECONDS = 300
 
     def __init__(self, data_path: Path | None = None) -> None:
-        self.data_path = data_path or Path(__file__).with_name("paired_devices.json")
+        self.data_path = data_path or data_file_path("paired_devices.json")
         self._lock = threading.RLock()
         self._pairing_code: str | None = f"{secrets.randbelow(1_000_000):06d}"
         self._failed_attempts: dict[str, tuple[int, float]] = {}

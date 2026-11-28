@@ -9,6 +9,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 from urllib.parse import urlsplit
 
+from .paths import data_file_path
 from .system_control import BLOCKED_CUSTOM_EXECUTABLES, SystemController
 
 MAX_BUTTONS = 15
@@ -42,7 +43,7 @@ class DeckConfigStore:
     """Load, validate and atomically replace the single Deck configuration."""
 
     def __init__(self, data_path: Path | None = None) -> None:
-        self.data_path = data_path or Path(__file__).with_name("deck_config.json")
+        self.data_path = data_path or data_file_path("deck_config.json")
         self._lock = threading.RLock()
 
     def load(self) -> dict[str, Any]:

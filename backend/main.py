@@ -10,7 +10,6 @@ import socket
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from pathlib import Path
 from typing import Any, Protocol
 
 from fastapi import (
@@ -27,7 +26,9 @@ from pydantic import BaseModel
 
 from .auth import PairingRateLimited, auth_manager
 from .deck_config import DeckConfigError, DeckConfigStore
+from .discovery import DiscoveryService
 from .input_control import InputControlError, InputController
+from .paths import resource_path
 from .screen_stream import (
     PROFILES,
     FrameChangeTracker,
@@ -40,7 +41,7 @@ from .screen_stream import (
 from .system_control import SystemControlError, SystemController
 from .timer_manager import TimerManager, TimerOperationError
 
-FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+FRONTEND_DIR = resource_path("frontend")
 WS_SUBPROTOCOL = "pc-control.v1"
 SCREEN_WS_SUBPROTOCOL = "pc-screen.v1"
 MAX_CONTROL_MESSAGE_LENGTH = 32_768
@@ -84,6 +85,7 @@ async def broadcast_timer_state(message: dict[str, object]) -> None:
 
 
 timer_manager = TimerManager(system_controller, broadcast=broadcast_timer_state)
+discovery_service = DiscoveryService()
 
 
 class PairRequest(BaseModel):
@@ -126,6 +128,10 @@ def get_local_ips() -> list[str]:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await timer_manager.restore()
+    try:
+        discovery_service.start()
+    except OSError:
+        logger.warning("LAN keşif servisi başlatılamadı; HTTP sunucusu çalışmaya devam edecek.", exc_info=True)
     print("\n=== PC Kontrol Merkezi ===")
     print(f"Tek kullanımlık eşleştirme kodu: {auth_manager.pairing_code}")
     local_ips = get_local_ips()
@@ -139,7 +145,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        await timer_manager.close()
+        try:
+            discovery_service.stop()
+        finally:
+            await timer_manager.close()
 
 
 app = FastAPI(

@@ -30,8 +30,11 @@ const latencyValue = document.querySelector("#latency-value");
 const wakeToggle = document.querySelector("#wake-toggle");
 const logoutButton = document.querySelector("#logout-button");
 const toast = document.querySelector("#toast");
+const deckPanel = document.querySelector("#panel-deck");
 const deckGrid = document.querySelector("#deck-grid");
 const deckStatus = document.querySelector("#deck-status");
+const deckFullscreenToggle = document.querySelector("#deck-fullscreen-toggle");
+const deckFullscreenExit = document.querySelector("#deck-fullscreen-exit");
 const deckEditToggle = document.querySelector("#deck-edit-toggle");
 const deckAddOpen = document.querySelector("#deck-add-open");
 const powerSheet = document.querySelector("#power-sheet");
@@ -138,7 +141,10 @@ const state = {
   screenFrameCount: 0,
   screenFpsWindowStart: 0,
   screenFullscreenActive: false,
-  screenFullscreenTransition: false,
+  deckFullscreenActive: false,
+  landscapeFullscreenTarget: null,
+  landscapeFullscreenMode: null,
+  landscapeFullscreenTransition: false,
   fullscreenPillHome: null,
   nativeMode: false,
   pcBaseUrl: null,
@@ -273,7 +279,7 @@ function updateConnectionType() {
 
 function showPairing(message = "") {
   state.appActive = false;
-  void exitScreenFullscreen();
+  void exitLandscapeFullscreen();
   stopSocket();
   stopScreenStream();
   appShell.hidden = true;
@@ -296,7 +302,7 @@ function showPairing(message = "") {
 
 function showPcPicker(message = "") {
   state.appActive = false;
-  void exitScreenFullscreen();
+  void exitLandscapeFullscreen();
   stopSocket();
   stopScreenStream();
   appShell.hidden = true;
@@ -495,43 +501,116 @@ function unlockScreenOrientation() {
   try { window.screen?.orientation?.unlock?.(); } catch {}
 }
 
-async function enterScreenFullscreen() {
-  if (document.fullscreenElement === screenPanel || state.screenFullscreenTransition) return;
-  if (typeof screenPanel.requestFullscreen !== "function") {
-    showToast("Bu tarayıcı tam ekran modunu desteklemiyor.", "warning");
-    return;
-  }
-  state.screenFullscreenTransition = true;
-  moveTimerPillIntoFullscreen();
-  try {
-    await screenPanel.requestFullscreen();
-  } catch (error) {
-    restoreTimerPillAfterFullscreen();
-    showToast(error.message || "Tam ekrana geçilemedi.", "warning");
-    state.screenFullscreenTransition = false;
-    return;
-  }
-  state.screenFullscreenTransition = false;
-  try {
-    const orientation = window.screen?.orientation;
-    if (typeof orientation?.lock === "function") await orientation.lock("landscape");
-  } catch {
-    // Orientation lock is optional; keep fullscreen active when it is unavailable.
-  }
-  refreshScreenGeometry();
+function setLandscapeFullscreenActive(active) {
+  const mode = state.landscapeFullscreenMode;
+  const isActive = Boolean(active && mode);
+  state.screenFullscreenActive = isActive && mode === "screen";
+  state.deckFullscreenActive = isActive && mode === "deck";
+  screenPanel.classList.toggle("is-fullscreen", state.screenFullscreenActive);
+  deckPanel.classList.toggle("is-fullscreen", state.deckFullscreenActive);
+  appShell.classList.toggle("is-screen-fullscreen", state.screenFullscreenActive);
+  appShell.classList.toggle("is-deck-fullscreen", state.deckFullscreenActive);
+  deckFullscreenExit.hidden = !state.deckFullscreenActive;
+  screenFullscreenToggle.setAttribute("aria-label", state.screenFullscreenActive ? "Tam ekrandan çık" : "Yatay tam ekrana geç");
+  if (state.screenFullscreenActive) moveTimerPillIntoFullscreen();
+  else restoreTimerPillAfterFullscreen();
 }
 
-async function exitScreenFullscreen() {
-  if (document.fullscreenElement !== screenPanel) {
-    if (state.fullscreenPillHome) restoreTimerPillAfterFullscreen();
-    return;
-  }
+async function enterLandscapeFullscreen(target, mode) {
+  if (!target || !["deck", "screen"].includes(mode) || state.landscapeFullscreenTransition) return false;
+  if (state.landscapeFullscreenTarget === target && state.landscapeFullscreenMode === mode) return true;
+  state.landscapeFullscreenTransition = true;
+  state.landscapeFullscreenTarget = target;
+  state.landscapeFullscreenMode = mode;
+  if (mode === "screen") moveTimerPillIntoFullscreen();
+
   try {
-    await document.exitFullscreen();
-  } catch {
-    unlockScreenOrientation();
+    if (state.nativeMode) {
+      const nativeBridge = window.PcDeckBridge;
+      if (!nativeBridge?.setOrientation || !nativeBridge?.setImmersiveMode) {
+        throw new Error("Android tam ekran özellikleri kullanılamıyor.");
+      }
+      await nativeBridge.setOrientation({ orientation: "landscape" });
+      await nativeBridge.setImmersiveMode({ enabled: true });
+    } else {
+      if (typeof target.requestFullscreen !== "function") {
+        throw new Error("Bu tarayıcı tam ekran modunu desteklemiyor.");
+      }
+      await target.requestFullscreen();
+      try {
+        const orientation = window.screen?.orientation;
+        if (typeof orientation?.lock === "function") await orientation.lock("landscape");
+      } catch {
+        // Orientation lock is optional when the browser does not support it.
+      }
+    }
+    setLandscapeFullscreenActive(true);
+    if (mode === "screen") refreshScreenGeometry();
+    return true;
+  } catch (error) {
+    if (state.nativeMode && window.PcDeckBridge) {
+      try { await window.PcDeckBridge.setImmersiveMode({ enabled: false }); } catch {}
+      try { await window.PcDeckBridge.setOrientation({ orientation: "unspecified" }); } catch {}
+    } else {
+      unlockScreenOrientation();
+      if (document.fullscreenElement === target) {
+        try { await document.exitFullscreen(); } catch {}
+      }
+    }
+    setLandscapeFullscreenActive(false);
+    state.landscapeFullscreenTarget = null;
+    state.landscapeFullscreenMode = null;
+    showToast(error.message || "Yatay tam ekrana geçilemedi.", "warning");
+    return false;
+  } finally {
+    state.landscapeFullscreenTransition = false;
   }
 }
+
+async function exitLandscapeFullscreen() {
+  const target = state.landscapeFullscreenTarget;
+  const mode = state.landscapeFullscreenMode;
+  if (!target) {
+    if (state.fullscreenPillHome) restoreTimerPillAfterFullscreen();
+    return false;
+  }
+  if (state.landscapeFullscreenTransition) return false;
+  state.landscapeFullscreenTransition = true;
+
+  try {
+    if (state.nativeMode) {
+      const nativeBridge = window.PcDeckBridge;
+      if (nativeBridge) {
+        let exitError = null;
+        try { await nativeBridge.setImmersiveMode({ enabled: false }); } catch (error) { exitError = error; }
+        try { await nativeBridge.setOrientation({ orientation: "unspecified" }); } catch (error) { exitError ||= error; }
+        if (exitError) throw exitError;
+      }
+    } else {
+      if (document.fullscreenElement === target) await document.exitFullscreen();
+      unlockScreenOrientation();
+    }
+  } catch (error) {
+    showToast(error.message || "Tam ekrandan çıkılamadı.", "warning");
+  } finally {
+    setLandscapeFullscreenActive(false);
+    state.landscapeFullscreenTarget = null;
+    state.landscapeFullscreenMode = null;
+    state.landscapeFullscreenTransition = false;
+    if (mode === "screen") {
+      state.screenPointers.clear();
+      state.screenGesture = null;
+      window.clearTimeout(state.screenLongPressTimer);
+      state.screenLongPressTimer = null;
+      refreshScreenGeometry();
+    }
+  }
+  return true;
+}
+
+window.addEventListener("pcdeckbackbutton", () => {
+  if (state.nativeMode && state.landscapeFullscreenMode) void exitLandscapeFullscreen();
+});
 
 function setScreenStatus(message) {
   screenStatus.textContent = message;
@@ -1234,6 +1313,11 @@ document.addEventListener("click", async (event) => {
 
 deckEditToggle.addEventListener("click", () => setDeckEditMode(!state.deckEditing));
 deckAddOpen.addEventListener("click", openEditor);
+deckFullscreenToggle.addEventListener("click", () => {
+  if (state.deckEditing) setDeckEditMode(false);
+  void enterLandscapeFullscreen(deckPanel, "deck");
+});
+deckFullscreenExit.addEventListener("click", () => void exitLandscapeFullscreen());
 templateGrid.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-template-id]") : null;
   if (!button) return;
@@ -1723,19 +1807,19 @@ screenFullscreenControlToggle.addEventListener("click", toggleScreenControl);
 screenZoomReset.addEventListener("click", resetScreenZoom);
 screenFullscreenZoomReset.addEventListener("click", resetScreenZoom);
 screenFullscreenToggle.addEventListener("click", () => {
-  if (document.fullscreenElement === screenPanel) void exitScreenFullscreen();
-  else void enterScreenFullscreen();
+  if (state.landscapeFullscreenMode === "screen") void exitLandscapeFullscreen();
+  else void enterLandscapeFullscreen(screenPanel, "screen");
 });
-screenFullscreenExit.addEventListener("click", () => void exitScreenFullscreen());
+screenFullscreenExit.addEventListener("click", () => void exitLandscapeFullscreen());
 document.addEventListener("fullscreenchange", () => {
-  const active = document.fullscreenElement === screenPanel;
-  state.screenFullscreenActive = active;
-  screenPanel.classList.toggle("is-fullscreen", active);
-  appShell.classList.toggle("is-screen-fullscreen", active);
-  screenFullscreenToggle.setAttribute("aria-label", active ? "Tam ekrandan çık" : "Yatay tam ekrana geç");
-  if (!active) {
-    unlockScreenOrientation();
-    restoreTimerPillAfterFullscreen();
+  const target = state.landscapeFullscreenTarget;
+  if (!state.nativeMode && target) {
+    const active = document.fullscreenElement === target;
+    if (active || state.landscapeFullscreenTransition) {
+      setLandscapeFullscreenActive(active);
+    } else {
+      void exitLandscapeFullscreen();
+    }
   }
   state.screenPointers.clear();
   state.screenGesture = null;
@@ -1746,6 +1830,9 @@ document.addEventListener("fullscreenchange", () => {
 window.addEventListener("resize", refreshScreenGeometry);
 window.addEventListener("orientationchange", refreshScreenGeometry);
 window.screen?.orientation?.addEventListener?.("change", refreshScreenGeometry);
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(refreshScreenGeometry).observe(screenViewport);
+}
 screenMonitorRefresh.addEventListener("click", async () => {
   stopScreenStream();
   state.screenMonitors = [];
@@ -1772,7 +1859,7 @@ screenCursorToggle.addEventListener("click", () => {
 });
 screenSideModeToggle.addEventListener("click", () => {
   setScreenControlEnabled(false);
-  void enterScreenFullscreen();
+  void enterLandscapeFullscreen(screenPanel, "screen");
 });
 
 function applyTimerState(message) {
@@ -2154,7 +2241,10 @@ function activateTab(selectedTab) {
   const enteringLive = selectedTab.dataset.tab === "live" && !isLiveTabActive();
   if (selectedTab.dataset.tab !== "live") {
     stopScreenStream();
-    if (document.fullscreenElement === screenPanel) void exitScreenFullscreen();
+    if (state.landscapeFullscreenMode === "screen") void exitLandscapeFullscreen();
+  }
+  if (state.landscapeFullscreenMode === "deck" && selectedTab.dataset.tab !== "deck") {
+    void exitLandscapeFullscreen();
   }
   if (selectedTab.dataset.tab !== "touchpad") {
     cancelTouchpadGesture();
@@ -2189,7 +2279,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=14").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=15").catch(() => {});
   }
   if (state.nativeMode) {
     try {

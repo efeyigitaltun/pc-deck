@@ -7,4 +7,6 @@ window.PcDeckBridge = {
   isNative: Capacitor.isNativePlatform(),
   discover: (options) => PcDeckNative.discover(options),
   setKeepScreenOn: (options) => PcDeckNative.setKeepScreenOn(options),
+  setOrientation: (options) => PcDeckNative.setOrientation(options),
+  setImmersiveMode: (options) => PcDeckNative.setImmersiveMode(options),
 };

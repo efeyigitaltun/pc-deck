@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=14">
+    <link rel="stylesheet" href="/style.css?v=15">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -101,9 +101,17 @@
                 </button>
               </div>
             </div>
+            <button id="deck-fullscreen-toggle" class="deck-fullscreen-button" type="button" aria-label="Yatay tam ekran Hardware Deck moduna geç">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              <span>Yatay Tam Ekran</span>
+            </button>
             <div id="deck-grid" class="deck-grid" aria-label="Uygulama ve medya tuşları" aria-busy="true"></div>
             <div class="deck-foot"><span class="deck-screw" aria-hidden="true"></span><span>PC KONTROL · CONTROL DECK</span><span class="deck-screw" aria-hidden="true"></span></div>
           </section>
+          <button id="deck-fullscreen-exit" class="deck-fullscreen-exit" type="button" aria-label="Tam ekrandan çık" title="Tam Ekrandan Çık" hidden>
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 8 4 4m0 0v4m0-4h4m4 12 4 4m0 0v-4m0 4h-4M16 8l4-4m0 0h-4m4 0v4M8 16l-4 4m0 0h4m-4 0v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <span>Tam Ekrandan Çık</span>
+          </button>
         </section>
 
         <section id="panel-touchpad" class="tab-panel touchpad-panel" role="tabpanel" aria-labelledby="tab-touchpad" hidden>
@@ -231,6 +239,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=14" defer></script>
+    <script src="/app.js?v=15" defer></script>
   </body>
 </html>

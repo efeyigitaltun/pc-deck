@@ -96,6 +96,9 @@ button:disabled { opacity: .54; cursor: wait; }
 .deck-topline h2 { margin: 0; font-size: 21px; letter-spacing: -.04em; line-height: 1.1; }
 .deck-topline .eyebrow { margin-bottom: 4px; }
 .deck-tools { display: flex; align-items: center; gap: 7px; }
+.deck-fullscreen-button { display: flex; width: 100%; min-height: 40px; align-items: center; justify-content: center; gap: 8px; margin: 0 0 12px; border: 1px solid rgba(137,152,255,.24); border-radius: 12px; color: #d9ddff; background: rgba(111,125,225,.1); font-size: 11px; font-weight: 750; letter-spacing: .01em; cursor: pointer; transition: background .14s ease, transform .14s ease; }
+.deck-fullscreen-button svg { width: 17px; height: 17px; }
+.deck-fullscreen-button:active { transform: scale(.985); background: rgba(111,125,225,.2); }
 .deck-status { max-width: 91px; overflow: hidden; color: #777e8a; font-size: 9px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .deck-status[data-kind="error"] { color: #ff8997; }
 .deck-status[data-kind="success"] { color: #69dcb4; }
@@ -545,6 +548,49 @@ button:disabled { opacity: .54; cursor: wait; }
   width: min(248px, calc(100vw - 24px));
   margin: 0;
 }
+
+.app-shell.is-deck-fullscreen { padding-top: 0; overflow: hidden; }
+.app-shell.is-deck-fullscreen > .app-header,
+.app-shell.is-deck-fullscreen > .connection-bar,
+.app-shell.is-deck-fullscreen > .bottom-nav,
+.app-shell.is-deck-fullscreen > #toast,
+.app-shell.is-deck-fullscreen > #timer-pill { display: none !important; }
+.app-shell.is-deck-fullscreen > .main-content { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; overflow: hidden; }
+#panel-deck:fullscreen,
+#panel-deck.is-fullscreen {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #070809;
+}
+#panel-deck:fullscreen .deck-case,
+#panel-deck.is-fullscreen .deck-case { display: flex; width: 100%; height: 100%; min-height: 0; flex-direction: column; padding: max(10px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); padding-bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 46px); border: 0; border-radius: 0; background: radial-gradient(ellipse at 50% 0%, rgba(99,108,137,.12), transparent 52%), #070809; box-shadow: none; }
+#panel-deck:fullscreen .deck-topline,
+#panel-deck.is-fullscreen .deck-topline,
+#panel-deck:fullscreen .deck-fullscreen-button,
+#panel-deck.is-fullscreen .deck-fullscreen-button,
+#panel-deck:fullscreen .deck-foot,
+#panel-deck.is-fullscreen .deck-foot { display: none; }
+#panel-deck:fullscreen .deck-grid,
+#panel-deck.is-fullscreen .deck-grid { display: grid; width: 100%; min-height: 0; flex: 1 1 auto; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); grid-auto-rows: 0; gap: clamp(7px, 1.4vw, 14px); }
+#panel-deck:fullscreen .deck-key,
+#panel-deck.is-fullscreen .deck-key { height: 100%; min-height: 0; aspect-ratio: auto; padding: 8%; border-radius: clamp(12px, 2vw, 22px); }
+#panel-deck:fullscreen .deck-key-logo svg,
+#panel-deck.is-fullscreen .deck-key-logo svg { width: 88%; height: 88%; max-width: none; max-height: none; }
+#panel-deck:fullscreen .deck-brand-logo,
+#panel-deck.is-fullscreen .deck-brand-logo { width: 78%; height: 78%; }
+.deck-fullscreen-exit { position: fixed; z-index: 120; right: max(10px, env(safe-area-inset-right, 0px)); bottom: max(10px, env(safe-area-inset-bottom, 0px)); display: flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 1px solid rgba(255,255,255,.16); border-radius: 11px; color: rgba(244,246,255,.9); background: rgba(20,21,24,.58); backdrop-filter: blur(10px); font-size: 10px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.deck-fullscreen-exit svg { width: 16px; height: 16px; }
+.deck-fullscreen-exit:active { background: rgba(60,64,78,.86); transform: scale(.96); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

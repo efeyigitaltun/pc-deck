@@ -2,9 +2,14 @@ package com.pcdeck.kontrol;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.net.wifi.WifiManager;
 import android.view.Window;
 import android.view.WindowManager;
+
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -112,6 +117,56 @@ public class PcDeckNativePlugin extends Plugin {
             if (socket != null) socket.close();
             if (multicastLock != null && multicastLock.isHeld()) multicastLock.release();
         }
+    }
+
+    @PluginMethod
+    public void setOrientation(PluginCall call) {
+        String orientation = call.getString("orientation");
+        int requestedOrientation;
+        if ("landscape".equals(orientation)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        } else if ("portrait".equals(orientation)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        } else if ("unspecified".equals(orientation)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        } else {
+            call.reject("Yön landscape, portrait veya unspecified olmalıdır.");
+            return;
+        }
+
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Android etkinliği kullanılabilir değil.");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            activity.setRequestedOrientation(requestedOrientation);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void setImmersiveMode(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled"));
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Android etkinliği kullanılabilir değil.");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            Window window = activity.getWindow();
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (enabled) {
+                controller.hide(WindowInsetsCompat.Type.systemBars());
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars());
+            }
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).setImmersiveFullscreenEnabled(enabled);
+            }
+            call.resolve();
+        });
     }
 
     @PluginMethod

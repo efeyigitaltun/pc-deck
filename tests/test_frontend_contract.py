@@ -100,9 +100,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=14"', self.html)
-        self.assertIn('src="/app.js?v=14"', self.html)
-        self.assertIn("pc-kontrol-shell-v14", self.service_worker)
+        self.assertIn('href="/style.css?v=15"', self.html)
+        self.assertIn('src="/app.js?v=15"', self.html)
+        self.assertIn("pc-kontrol-shell-v15", self.service_worker)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -124,7 +124,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=14")', self.js)
+        self.assertIn('register("/sw.js?v=15")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -161,7 +161,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=14")', self.js)
+        self.assertIn('register("/sw.js?v=15")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -200,10 +200,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=14")', self.js)
-        self.assertIn("pc-kontrol-shell-v14", self.service_worker)
-        self.assertIn('"/style.css?v=14"', self.service_worker)
-        self.assertIn('"/app.js?v=14"', self.service_worker)
+        self.assertIn('register("/sw.js?v=15")', self.js)
+        self.assertIn("pc-kontrol-shell-v15", self.service_worker)
+        self.assertIn('"/style.css?v=15"', self.service_worker)
+        self.assertIn('"/app.js?v=15"', self.service_worker)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
         for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30"):
@@ -296,16 +296,52 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("const socket = state.socket", control_send)
 
     def test_live_screen_fullscreen_reflows_and_keeps_timer_capsule_available(self) -> None:
-        self.assertIn("screenPanel.requestFullscreen()", self.js)
+        self.assertIn("function enterLandscapeFullscreen(", self.js)
+        self.assertIn("function exitLandscapeFullscreen(", self.js)
+        self.assertIn("await target.requestFullscreen()", self.js)
         self.assertIn('orientation.lock("landscape")', self.js)
         self.assertIn('document.addEventListener("fullscreenchange"', self.js)
         self.assertIn('window.addEventListener("orientationchange"', self.js)
         self.assertIn("window.screen?.orientation?.unlock?.()", self.js)
         self.assertIn("screenPanel.append(timerPill)", self.js)
         self.assertIn("restoreTimerPillAfterFullscreen()", self.js)
+        self.assertIn("new ResizeObserver(refreshScreenGeometry)", self.js)
         self.assertIn("#panel-live.is-fullscreen .screen-viewport", self.css)
         self.assertIn("#panel-live.is-fullscreen .screen-fullscreen-controls", self.css)
         self.assertIn("#panel-live.is-fullscreen > #timer-pill", self.css)
+
+    def test_landscape_hardware_deck_has_fullscreen_grid_and_exit_control(self) -> None:
+        ids = {
+            attrs.get("id")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("id")
+        }
+        self.assertIn("deck-fullscreen-toggle", ids)
+        self.assertIn("deck-fullscreen-exit", ids)
+        self.assertIn('enterLandscapeFullscreen(deckPanel, "deck")', self.js)
+        self.assertIn('exitLandscapeFullscreen()', self.js)
+        self.assertIn("#panel-deck.is-fullscreen .deck-grid", self.css)
+        self.assertRegex(self.css, r"grid-template-columns:\s*repeat\(5,")
+        self.assertRegex(self.css, r"grid-template-rows:\s*repeat\(3,")
+        self.assertIn(".app-shell.is-deck-fullscreen > .bottom-nav", self.css)
+
+    def test_landscape_fullscreen_native_bridge_and_manifest_contract(self) -> None:
+        mobile_root = ROOT / "mobile"
+        plugin_root = mobile_root / "android" / "app" / "src" / "main" / "java" / "com" / "pcdeck" / "kontrol"
+        plugin = (plugin_root / "PcDeckNativePlugin.java").read_text(encoding="utf-8")
+        activity = (plugin_root / "MainActivity.java").read_text(encoding="utf-8")
+        bridge = (mobile_root / "src" / "capacitor-bridge.js").read_text(encoding="utf-8")
+        manifest = (mobile_root / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+
+        self.assertIn("SCREEN_ORIENTATION_SENSOR_LANDSCAPE", plugin)
+        self.assertIn("SCREEN_ORIENTATION_PORTRAIT", plugin)
+        self.assertIn("SCREEN_ORIENTATION_UNSPECIFIED", plugin)
+        self.assertIn("WindowInsetsControllerCompat", plugin)
+        self.assertIn("BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE", plugin)
+        self.assertIn("setOrientation: (options) => PcDeckNative.setOrientation(options)", bridge)
+        self.assertIn("setImmersiveMode: (options) => PcDeckNative.setImmersiveMode(options)", bridge)
+        self.assertIn("pcdeckbackbutton", activity)
+        self.assertRegex(manifest, r'android:configChanges="[^"]*orientation[^"]*screenSize[^"]*smallestScreenSize[^"]*screenLayout')
 
     def test_touchpad_sensitivity_persists_and_uses_wider_range(self) -> None:
         self.assertIn('const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity"', self.js)

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from io import BytesIO
 from types import SimpleNamespace
 from typing import Self
+
+from PIL import Image, ImageDraw
 
 from backend.screen_stream import (
     PROFILES,
@@ -15,6 +18,8 @@ from backend.screen_stream import (
     ScreenFrame,
     ScreenStreamError,
     cursor_to_frame_point,
+    numpy,
+    simplejpeg,
 )
 
 
@@ -67,7 +72,7 @@ class FakeImageDraw:
 class FakeShot:
     def __init__(self, size: tuple[int, int] = (2560, 1440)) -> None:
         self.size = size
-        self.rgb = b"rgb-pixels"
+        self.rgb = b"rgb-pixels" if size == (2560, 1440) else bytes(size[0] * size[1] * 3)
 
 
 class FakeMss:
@@ -131,6 +136,8 @@ class ScreenCaptureTests(unittest.TestCase):
             image_module=self.image_module,
             image_draw_module=FakeImageDraw,
             cursor_position_provider=lambda: self.cursor_position,
+            simplejpeg_module=None,
+            numpy_module=None,
         )
 
     def test_monitor_list_excludes_virtual_desktop_and_marks_primary_by_origin(self) -> None:
@@ -257,6 +264,73 @@ class ScreenCaptureTests(unittest.TestCase):
         if image is None:
             self.fail("JPEG image was not created.")
         self.assertEqual(image.polygons, [])
+
+
+class JpegEncoderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.capture_instance = FakeMss()
+        self.capture_instance.shot_size = (4, 3)
+
+    def make_capture(self, simplejpeg_module, numpy_module) -> ScreenCapture:
+        return ScreenCapture(
+            mss_factory=lambda: self.capture_instance,
+            image_module=Image,
+            image_draw_module=ImageDraw,
+            cursor_position_provider=lambda: None,
+            simplejpeg_module=simplejpeg_module,
+            numpy_module=numpy_module,
+        )
+
+    def assert_valid_jpeg(self, jpeg: bytes) -> None:
+        with Image.open(BytesIO(jpeg)) as decoded:
+            self.assertEqual(decoded.format, "JPEG")
+            decoded.verify()
+
+    def test_pillow_fallback_produces_valid_jpeg(self) -> None:
+        capture = self.make_capture(simplejpeg_module=None, numpy_module=None)
+
+        jpeg = capture.capture_jpeg(2, "balanced", show_cursor=False)
+
+        self.assert_valid_jpeg(jpeg)
+
+    @unittest.skipIf(simplejpeg is None or numpy is None, "simplejpeg and numpy are optional")
+    def test_installed_simplejpeg_produces_valid_jpeg(self) -> None:
+        capture = self.make_capture(simplejpeg, numpy)
+
+        jpeg = capture.capture_jpeg(2, "balanced", show_cursor=False)
+
+        self.assert_valid_jpeg(jpeg)
+
+    def test_simplejpeg_path_uses_fast_rgb_420_options_and_produces_valid_jpeg(self) -> None:
+        class FakeNumpy:
+            @staticmethod
+            def asarray(image):
+                return image.size
+
+        class FakeSimpleJpeg:
+            def __init__(self) -> None:
+                self.calls: list[tuple[object, dict[str, object]]] = []
+
+            def encode_jpeg(self, pixels, **options):
+                self.calls.append((pixels, options))
+                output = BytesIO()
+                Image.new("RGB", (4, 3), (20, 40, 60)).save(
+                    output, format="JPEG", quality=options["quality"]
+                )
+                return output.getvalue()
+
+        encoder = FakeSimpleJpeg()
+        capture = self.make_capture(encoder, FakeNumpy())
+
+        jpeg = capture.capture_jpeg(2, "balanced", show_cursor=False)
+
+        self.assert_valid_jpeg(jpeg)
+        self.assertEqual(encoder.calls, [((4, 3), {
+            "quality": 60,
+            "colorspace": "RGB",
+            "colorsubsampling": "420",
+            "fastdct": True,
+        })])
 
 
 if __name__ == "__main__":

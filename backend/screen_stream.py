@@ -12,6 +12,13 @@ from importlib import import_module
 from io import BytesIO
 from typing import Any, TypedDict
 
+try:
+    simplejpeg = import_module("simplejpeg")
+    numpy = import_module("numpy")
+except (ImportError, OSError):
+    simplejpeg = None
+    numpy = None
+
 
 class MonitorInfo(TypedDict):
     id: int
@@ -184,11 +191,15 @@ class ScreenCapture:
         image_module: Any | None = None,
         image_draw_module: Any | None = None,
         cursor_position_provider: Callable[[], tuple[int, int] | None] | None = None,
+        simplejpeg_module: Any | None = simplejpeg,
+        numpy_module: Any | None = numpy,
     ) -> None:
         self._mss_factory = mss_factory
         self._image_module = image_module
         self._image_draw_module = image_draw_module
         self._cursor_position_provider = cursor_position_provider or windows_cursor_position
+        self._simplejpeg_module = simplejpeg_module
+        self._numpy_module = numpy_module
 
     def _open_capture(self):
         factory = self._mss_factory
@@ -300,6 +311,14 @@ class ScreenCapture:
                     ]
                     draw = self._image_draw_api().Draw(image)
                     draw.polygon(points, fill="white", outline="black", width=2)
+            if self._simplejpeg_module is not None and self._numpy_module is not None:
+                return self._simplejpeg_module.encode_jpeg(
+                    self._numpy_module.asarray(image),
+                    quality=selected_profile.jpeg_quality,
+                    colorspace="RGB",
+                    colorsubsampling="420",
+                    fastdct=True,
+                )
             output = BytesIO()
             image.save(
                 output,

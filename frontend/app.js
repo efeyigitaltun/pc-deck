@@ -1,4 +1,6 @@
 const TOKEN_KEY = "pc-kontrol-device-token";
+const LAST_PC_KEY = "pc-kontrol-last-pc-url";
+const LAST_PC_NAME_KEY = "pc-kontrol-last-pc-name";
 const CONTROL_PROTOCOL = "pc-control.v1";
 const SCREEN_PROTOCOL = "pc-screen.v1";
 const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity";
@@ -12,6 +14,15 @@ const appShell = document.querySelector("#app-shell");
 const pairingForm = document.querySelector("#pairing-form");
 const pairingCode = document.querySelector("#pairing-code");
 const pairingMessage = document.querySelector("#pairing-message");
+const pairingHeading = document.querySelector("#pairing-heading");
+const pairingDescription = document.querySelector("#pairing-description");
+const pcPicker = document.querySelector("#pc-picker");
+const pcDiscoverButton = document.querySelector("#pc-discover");
+const pcPickerStatus = document.querySelector("#pc-picker-status");
+const pcList = document.querySelector("#pc-list");
+const pcManualForm = document.querySelector("#pc-manual-form");
+const pcAddress = document.querySelector("#pc-address");
+const pcChangeButton = document.querySelector("#pc-change-button");
 const connectionType = document.querySelector("#connection-type");
 const connectionDot = document.querySelector("#connection-dot");
 const connectionState = document.querySelector("#connection-state");
@@ -129,7 +140,66 @@ const state = {
   screenFullscreenActive: false,
   screenFullscreenTransition: false,
   fullscreenPillHome: null,
+  nativeMode: false,
+  pcBaseUrl: null,
+  selectedPcName: "",
+  discoveredPcs: [],
 };
+
+function isNativeApp() {
+  return Boolean(window.Capacitor?.isNativePlatform?.() || window.PcDeckBridge?.isNative);
+}
+
+function tokenStorageKey(baseUrl = state.pcBaseUrl) {
+  return isNativeApp() && baseUrl ? `${TOKEN_KEY}:${baseUrl}` : TOKEN_KEY;
+}
+
+function getDeviceToken(baseUrl = state.pcBaseUrl) {
+  try { return localStorage.getItem(tokenStorageKey(baseUrl)); } catch { return null; }
+}
+
+function setDeviceToken(token, baseUrl = state.pcBaseUrl) {
+  try { localStorage.setItem(tokenStorageKey(baseUrl), token); } catch {}
+}
+
+function removeDeviceToken(baseUrl = state.pcBaseUrl) {
+  try { localStorage.removeItem(tokenStorageKey(baseUrl)); } catch {}
+}
+
+function apiUrl(path) {
+  return state.nativeMode && state.pcBaseUrl
+    ? `${state.pcBaseUrl}${path}`
+    : new URL(path, window.location.origin).toString();
+}
+
+function webSocketUrl(path) {
+  if (state.nativeMode && state.pcBaseUrl) {
+    const base = new URL(state.pcBaseUrl);
+    const scheme = base.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${base.host}${path}`;
+  }
+  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${window.location.host}${path}`;
+}
+
+function normalizePcAddress(address) {
+  const input = String(address || "").trim();
+  if (!input) throw new Error("PC IP adresini girin.");
+  const url = new URL(input.includes("://") ? input : `http://${input}`);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password
+      || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("PC adresi yalnızca IP/ana bilgisayar adı ve port içerebilir.");
+  }
+  if (!url.port) url.port = "8000";
+  return url.origin;
+}
+
+function storeLastPc(baseUrl, name) {
+  try {
+    localStorage.setItem(LAST_PC_KEY, baseUrl);
+    localStorage.setItem(LAST_PC_NAME_KEY, name || new URL(baseUrl).hostname);
+  } catch {}
+}
 
 const BRAND_ICONS = Object.freeze({
   discord: "/assets/icons/discord.svg",
@@ -193,9 +263,12 @@ function setConnectionStatus(status) {
 }
 
 function updateConnectionType() {
-  const host = window.location.hostname.toLowerCase();
+  let host = window.location.hostname.toLowerCase();
+  if (state.nativeMode && state.pcBaseUrl) {
+    try { host = new URL(state.pcBaseUrl).hostname.toLowerCase(); } catch {}
+  }
   const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
-  connectionType.textContent = isLoopback ? "Yerel / USB" : "Wi-Fi";
+  connectionType.textContent = isLoopback && state.nativeMode ? "USB-C / Yerel" : isLoopback ? "Yerel / USB" : "Wi-Fi";
 }
 
 function showPairing(message = "") {
@@ -205,9 +278,36 @@ function showPairing(message = "") {
   stopScreenStream();
   appShell.hidden = true;
   pairingScreen.hidden = false;
+  const hasSelectedPc = state.nativeMode && Boolean(state.pcBaseUrl);
+  pcPicker.hidden = !state.nativeMode || hasSelectedPc;
+  pcChangeButton.hidden = !hasSelectedPc;
+  pairingForm.hidden = state.nativeMode && !hasSelectedPc;
+  pairingHeading.textContent = state.nativeMode && !hasSelectedPc ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
+  pairingDescription.textContent = hasSelectedPc
+    ? `${state.selectedPcName || new URL(state.pcBaseUrl).hostname} bilgisayarına bağlanmak için 6 haneli eşleştirme kodunu girin.`
+    : state.nativeMode
+      ? "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin."
+      : "Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.";
   setPairingMessage(message, message ? "error" : "");
   pairingCode.value = "";
-  window.setTimeout(() => pairingCode.focus(), 0);
+  if (!state.nativeMode || hasSelectedPc) window.setTimeout(() => pairingCode.focus(), 0);
+  if (state.nativeMode && !hasSelectedPc && !pcList.childElementCount) void discoverPcs();
+}
+
+function showPcPicker(message = "") {
+  state.appActive = false;
+  void exitScreenFullscreen();
+  stopSocket();
+  stopScreenStream();
+  appShell.hidden = true;
+  pairingScreen.hidden = false;
+  pairingHeading.textContent = "PC Bul / Bağlan";
+  pairingDescription.textContent = "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin.";
+  pcPicker.hidden = false;
+  pairingForm.hidden = true;
+  pcChangeButton.hidden = true;
+  setPairingMessage(message, message ? "error" : "");
+  void discoverPcs();
 }
 
 function showApp() {
@@ -218,9 +318,89 @@ function showApp() {
   void loadDeckConfig();
 }
 
+function renderPcList() {
+  const pcs = [...state.discoveredPcs];
+  try {
+    const lastUrl = localStorage.getItem(LAST_PC_KEY);
+    const lastName = localStorage.getItem(LAST_PC_NAME_KEY);
+    const knownUrls = pcs.map((pc) => {
+      try { return normalizePcAddress(pc.url || `http://${pc.ip}:${pc.port || 8000}`); } catch { return null; }
+    });
+    if (lastUrl && !knownUrls.includes(lastUrl)) {
+      const parsed = new URL(lastUrl);
+      pcs.push({ name: lastName || "Son bağlanılan bilgisayar", ip: parsed.hostname, port: Number(parsed.port || 8000), url: lastUrl });
+    }
+  } catch {}
+
+  pcList.replaceChildren();
+  for (const pc of pcs) {
+    const button = document.createElement("button");
+    button.className = "pc-card";
+    button.type = "button";
+    button.setAttribute("role", "listitem");
+    const name = document.createElement("strong");
+    name.textContent = pc.name || pc.ip;
+    const address = document.createElement("span");
+    address.textContent = pc.url || `http://${pc.ip}:${pc.port || 8000}`;
+    button.append(name, address);
+    button.addEventListener("click", () => void connectToPc(pc.url || address.textContent, pc.name || pc.ip));
+    pcList.append(button);
+  }
+}
+
+async function discoverPcs() {
+  if (!state.nativeMode || !window.PcDeckBridge) {
+    pcPickerStatus.textContent = "Bu cihazda yerel ağ keşfi kullanılamıyor; IP adresini elle girebilirsiniz.";
+    renderPcList();
+    return;
+  }
+  pcDiscoverButton.disabled = true;
+  pcPickerStatus.textContent = "Yerel ağ taranıyor…";
+  try {
+    const result = await window.PcDeckBridge.discover({ timeoutMs: 3000 });
+    state.discoveredPcs = Array.isArray(result?.pcs) ? result.pcs.filter((pc) => pc && typeof pc.ip === "string") : [];
+    renderPcList();
+    pcPickerStatus.textContent = state.discoveredPcs.length
+      ? `${state.discoveredPcs.length} bilgisayar bulundu.`
+      : "Bilgisayar bulunamadı. PC'nin açık ve aynı Wi-Fi ağında olduğundan emin olun.";
+  } catch {
+    state.discoveredPcs = [];
+    renderPcList();
+    pcPickerStatus.textContent = "Ağ taraması yapılamadı. IP adresini elle girmeyi deneyin.";
+  } finally {
+    pcDiscoverButton.disabled = false;
+  }
+}
+
+async function connectToPc(address, name = "") {
+  try {
+    state.pcBaseUrl = normalizePcAddress(address);
+  } catch (error) {
+    if (state.nativeMode && !pcPicker.hidden) pcPickerStatus.textContent = error.message;
+    else setPairingMessage(error.message, "error");
+    return;
+  }
+  state.selectedPcName = name || new URL(state.pcBaseUrl).hostname;
+  storeLastPc(state.pcBaseUrl, state.selectedPcName);
+  const token = getDeviceToken();
+  if (token) {
+    if (!pcPicker.hidden) pcPickerStatus.textContent = "Kayıtlı bağlantı doğrulanıyor…";
+    else setPairingMessage("Kayıtlı bağlantı doğrulanıyor…", "info");
+    const valid = await validateToken(token);
+    if (valid === true) {
+      state.reconnectAttempts = 0;
+      showApp();
+      connectSocket();
+      return;
+    }
+    if (valid === false) removeDeviceToken();
+  }
+  showPairing(token ? "Önceki oturum doğrulanamadı. Yeni bir eşleştirme kodu girin." : "");
+}
+
 async function validateToken(token) {
   try {
-    const response = await fetch("/api/session", {
+    const response = await fetch(apiUrl("/api/session"), {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     });
@@ -241,7 +421,7 @@ async function readError(response, fallback) {
 }
 
 function authHeaders(json = false) {
-  const headers = { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) || ""}` };
+  const headers = { Authorization: `Bearer ${getDeviceToken() || ""}` };
   if (json) headers["Content-Type"] = "application/json";
   return headers;
 }
@@ -440,12 +620,12 @@ async function refreshScreenMonitors() {
   screenMonitorSelect.disabled = true;
   setScreenStatus("Monitör listesi alınıyor…");
   try {
-    const response = await fetch("/api/monitors", {
+    const response = await fetch(apiUrl("/api/monitors"), {
       headers: authHeaders(),
       cache: "no-store",
     });
     if (response.status === 401) {
-      localStorage.removeItem(TOKEN_KEY);
+      removeDeviceToken();
       showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
       return false;
     }
@@ -498,6 +678,7 @@ function stopScreenStream() {
   screenLatency.textContent = "— ms";
   const socket = state.screenSocket;
   state.screenSocket = null;
+  setNativeScreenAwake(false);
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
     socket.close(1000, "Live screen left or backgrounded");
   }
@@ -630,18 +811,25 @@ async function renderScreenFrame(frame, socket, generation) {
   }
 }
 
+function setNativeScreenAwake(enabled) {
+  if (!state.nativeMode || !window.PcDeckBridge) return;
+  const keepAwake = Boolean(enabled || state.wakeLockEnabled || state.screenStarting || state.screenSocket);
+  Promise.resolve(window.PcDeckBridge.setKeepScreenOn({ enabled: keepAwake })).catch(() => {});
+}
+
 async function startScreenStream() {
   if (!state.appActive || !isLiveTabActive() || document.visibilityState !== "visible") return;
   if (state.screenSocket || state.screenStarting) return;
   const generation = ++state.screenGeneration;
   state.screenStarting = true;
+  setNativeScreenAwake(true);
   setScreenStatus("Ekran yayını başlatılıyor…");
   try {
     if (!state.screenMonitors.length && !(await refreshScreenMonitors())) return;
     if (generation !== state.screenGeneration || !state.appActive || !isLiveTabActive()) return;
     const monitorId = Number(screenMonitorSelect.value || state.selectedMonitorId);
     const profile = screenProfileSelect.value;
-    const token = localStorage.getItem(TOKEN_KEY);
+    const token = getDeviceToken();
     if (!token || !Number.isInteger(monitorId)) throw new Error("Ekran yayını için geçerli cihaz veya monitör bulunamadı.");
     try {
       state.screenCanvasContext = screenCanvas.getContext("2d", { alpha: false, desynchronized: true });
@@ -651,8 +839,7 @@ async function startScreenStream() {
     state.screenRenderer = typeof createImageBitmap === "function" && state.screenCanvasContext
       ? "canvas"
       : "image";
-    const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(`${scheme}//${window.location.host}/ws/screen`, [SCREEN_PROTOCOL, `auth.${token}`]);
+    const socket = new WebSocket(webSocketUrl("/ws/screen"), [SCREEN_PROTOCOL, `auth.${token}`]);
     state.screenSocket = socket;
     socket.binaryType = "blob";
     socket.addEventListener("open", () => {
@@ -702,6 +889,7 @@ async function startScreenStream() {
       if (state.screenSocket !== socket) return;
       state.screenSocket = null;
       state.screenStarting = false;
+      setNativeScreenAwake(false);
       state.screenReady = false;
       state.screenPendingFrameId = null;
       state.screenFrameWidth = 0;
@@ -732,7 +920,10 @@ async function startScreenStream() {
       showToast(error.message || "Ekran yayını başlatılamadı.", "warning");
     }
   } finally {
-    if (generation === state.screenGeneration && !state.screenSocket) state.screenStarting = false;
+    if (generation === state.screenGeneration && !state.screenSocket) {
+      state.screenStarting = false;
+      setNativeScreenAwake(false);
+    }
   }
 }
 
@@ -794,15 +985,14 @@ function scheduleReconnect() {
 
 function connectSocket() {
   if (!state.appActive || state.socket) return;
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = getDeviceToken();
   if (!token) {
     showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
     return;
   }
   setConnectionStatus("reconnecting");
   latencyValue.textContent = "— ms";
-  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const address = `${scheme}//${window.location.host}/ws/control`;
+  const address = webSocketUrl("/ws/control");
   let socket;
   try {
     socket = new WebSocket(address, [CONTROL_PROTOCOL, `auth.${token}`]);
@@ -850,7 +1040,7 @@ function connectSocket() {
     latencyValue.textContent = "— ms";
     if (!state.appActive) return;
     setConnectionStatus("disconnected");
-    const currentToken = localStorage.getItem(TOKEN_KEY);
+    const currentToken = getDeviceToken();
     if (!currentToken) {
       showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
       return;
@@ -858,7 +1048,7 @@ function connectSocket() {
     const valid = await validateToken(currentToken);
     if (!state.appActive) return;
     if (valid === false) {
-      localStorage.removeItem(TOKEN_KEY);
+      removeDeviceToken();
       showPairing("Cihaz yetkisi kaldırılmış. Devam etmek için yeniden eşleştirin.");
       return;
     }
@@ -901,13 +1091,13 @@ function renderDeck() {
 }
 
 async function loadDeckConfig() {
-  if (!localStorage.getItem(TOKEN_KEY)) return;
+  if (!getDeviceToken()) return;
   state.deckLoaded = false;
   renderDeck();
   setDeckStatus("Tuşlar yükleniyor");
   deckGrid.setAttribute("aria-busy", "true");
   try {
-    const response = await fetch("/api/deck", { headers: authHeaders(), cache: "no-store" });
+    const response = await fetch(apiUrl("/api/deck"), { headers: authHeaders(), cache: "no-store" });
     if (!response.ok) throw new Error(await readError(response, "Deck ayarları yüklenemedi."));
     const config = await response.json();
     if (!Array.isArray(config.buttons)) throw new Error("Deck ayar yanıtı geçersiz.");
@@ -931,7 +1121,7 @@ async function saveDeckButtons(buttons, successMessage) {
   renderDeck();
   setDeckStatus("Kaydediliyor…");
   try {
-    const response = await fetch("/api/deck", {
+    const response = await fetch(apiUrl("/api/deck"), {
       method: "PUT",
       headers: authHeaders(true),
       body: JSON.stringify({ buttons }),
@@ -1815,7 +2005,7 @@ pairingForm.addEventListener("submit", async (event) => {
   submitButton.disabled = true;
   setPairingMessage("Bilgisayara güvenli bağlantı kuruluyor…", "info");
   try {
-    const response = await fetch("/api/pair", {
+    const response = await fetch(apiUrl("/api/pair"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code }),
@@ -1826,7 +2016,7 @@ pairingForm.addEventListener("submit", async (event) => {
       return;
     }
     const result = await response.json();
-    localStorage.setItem(TOKEN_KEY, result.device_token);
+    setDeviceToken(result.device_token);
     state.reconnectAttempts = 0;
     showApp();
     connectSocket();
@@ -1837,11 +2027,35 @@ pairingForm.addEventListener("submit", async (event) => {
   }
 });
 
+pcDiscoverButton.addEventListener("click", () => void discoverPcs());
+pcManualForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void connectToPc(pcAddress.value);
+});
+pcChangeButton.addEventListener("click", () => {
+  state.pcBaseUrl = null;
+  state.selectedPcName = "";
+  showPcPicker();
+});
+
 function setWakeToggle(enabled) {
   wakeToggle.setAttribute("aria-checked", String(enabled));
   wakeToggle.classList.toggle("is-on", enabled);
 }
 async function enableWakeLock(showFeedback = true) {
+  if (state.nativeMode && window.PcDeckBridge) {
+    try {
+      await window.PcDeckBridge.setKeepScreenOn({ enabled: true });
+      state.wakeLockEnabled = true;
+      setWakeToggle(true);
+      if (showFeedback) showToast("Ekran açık tutuluyor.", "success");
+    } catch {
+      state.wakeLockEnabled = false;
+      setWakeToggle(false);
+      if (showFeedback) showToast("Ekranı açık tutma etkinleştirilemedi.", "warning");
+    }
+    return;
+  }
   if (!window.isSecureContext) {
     if (showFeedback) showToast("Ekranı açık tutma için HTTPS veya localhost gerekir. Telefonun yerel IP üzerinden HTTP bağlantısında bu özellik kullanılamaz.", "warning");
     setWakeToggle(false);
@@ -1872,6 +2086,7 @@ async function enableWakeLock(showFeedback = true) {
 async function disableWakeLock(showFeedback = true) {
   state.wakeLockEnabled = false;
   setWakeToggle(false);
+  setNativeScreenAwake(false);
   const lock = state.wakeLock;
   state.wakeLock = null;
   if (lock) {
@@ -1896,18 +2111,27 @@ document.addEventListener("visibilitychange", () => {
 });
 
 logoutButton.addEventListener("click", async () => {
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = getDeviceToken();
   if (!token) {
     showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
     return;
   }
   logoutButton.disabled = true;
   try {
-    const response = await fetch("/api/unpair", { method: "POST", headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const response = await fetch(apiUrl("/api/unpair"), { method: "POST", headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
     if (!response.ok && response.status !== 401) throw new Error(await readError(response, "Yetki kaldırılamadı."));
     await disableWakeLock(false);
-    localStorage.removeItem(TOKEN_KEY);
-    showPairing(response.status === 401 ? "Cihaz yetkisi zaten geçersiz. Yeni kodla eşleştirin." : "Cihaz yetkisi kaldırıldı. Yeniden bağlanmak için yeni bir kod gerekir.");
+    removeDeviceToken();
+    const message = response.status === 401
+      ? "Cihaz yetkisi zaten geçersiz. Yeni kodla eşleştirin."
+      : "Cihaz yetkisi kaldırıldı. Yeniden bağlanmak için yeni bir kod gerekir.";
+    if (state.nativeMode) {
+      state.pcBaseUrl = null;
+      state.selectedPcName = "";
+      showPcPicker(message);
+    } else {
+      showPairing(message);
+    }
   } catch (error) {
     showToast(error.message || "Sunucuya ulaşılamadı; cihaz yetkisi kaldırılmadı.", "warning");
   } finally {
@@ -1957,23 +2181,48 @@ function activateTab(selectedTab) {
 }
 
 async function initialize() {
+  state.nativeMode = isNativeApp();
   updateConnectionType();
   restoreSensitivity();
   restoreScreenPreferences();
   restorePillCorner();
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
-  if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=13").catch(() => {});
+  if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("/sw.js?v=14").catch(() => {});
   }
-  const token = localStorage.getItem(TOKEN_KEY);
+  if (state.nativeMode) {
+    try {
+      const lastPcUrl = localStorage.getItem(LAST_PC_KEY);
+      if (lastPcUrl) {
+        state.pcBaseUrl = normalizePcAddress(lastPcUrl);
+        state.selectedPcName = localStorage.getItem(LAST_PC_NAME_KEY) || new URL(state.pcBaseUrl).hostname;
+        const savedToken = getDeviceToken();
+        if (savedToken) {
+          const valid = await validateToken(savedToken);
+          if (valid === true) {
+            showApp();
+            connectSocket();
+            return;
+          }
+          if (valid === false) removeDeviceToken();
+        }
+      }
+    } catch {
+      state.pcBaseUrl = null;
+      state.selectedPcName = "";
+    }
+    showPcPicker();
+    return;
+  }
+  const token = getDeviceToken();
   if (!token) {
     showPairing();
     return;
   }
   const valid = await validateToken(token);
   if (valid === false) {
-    localStorage.removeItem(TOKEN_KEY);
+    removeDeviceToken();
     showPairing("Kayıtlı cihaz yetkisi geçersiz. Sunucu terminalindeki kodla yeniden eşleştirin.");
     return;
   }

@@ -1,0 +1,10 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
+
+const PcDeckNative = registerPlugin("PcDeckNative");
+
+window.Capacitor = window.Capacitor || Capacitor;
+window.PcDeckBridge = {
+  isNative: Capacitor.isNativePlatform(),
+  discover: (options) => PcDeckNative.discover(options),
+  setKeepScreenOn: (options) => PcDeckNative.setKeepScreenOn(options),
+};

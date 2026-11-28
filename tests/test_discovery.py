@@ -8,12 +8,15 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
+from fastapi.middleware.cors import CORSMiddleware
+
 from backend import main
 from backend.discovery import (
     APP_VERSION,
     SERVICE_NAME,
     DiscoveryService,
     build_discovery_payload,
+    get_local_ipv4,
     is_discovery_request,
 )
 
@@ -36,6 +39,59 @@ class DiscoveryServiceTests(unittest.TestCase):
             "port": 8000,
             "version": APP_VERSION,
         })
+
+    def test_local_ip_uses_default_route_udp_probe_first(self) -> None:
+        class ProbeSocket:
+            destination = None
+            closed = False
+
+            def connect(self, destination: tuple[str, int]) -> None:
+                self.destination = destination
+
+            def getsockname(self) -> tuple[str, int]:
+                return "192.168.1.40", 0
+
+            def close(self) -> None:
+                self.closed = True
+
+        probe = ProbeSocket()
+        with patch("backend.discovery.socket.socket", return_value=probe):
+            address = get_local_ipv4()
+
+        self.assertEqual(address, "192.168.1.40")
+        self.assertEqual(probe.destination, ("8.8.8.8", 80))
+        self.assertTrue(probe.closed)
+
+    def test_local_ip_fallback_prefers_physical_lan_over_virtual_ranges(self) -> None:
+        class ProbeSocket:
+            def connect(self, _destination: tuple[str, int]) -> None:
+                return None
+
+            def getsockname(self) -> tuple[str, int]:
+                return "172.27.16.1", 0
+
+            def close(self) -> None:
+                return None
+
+        records = [
+            (socket.AF_INET, socket.SOCK_DGRAM, 0, "", (address, 0))
+            for address in ("172.27.16.1", "127.0.0.1", "169.254.2.3", "192.168.1.40")
+        ]
+        with (
+            patch("backend.discovery.socket.socket", return_value=ProbeSocket()),
+            patch("backend.discovery.socket.getaddrinfo", return_value=records),
+        ):
+            self.assertEqual(get_local_ipv4(), "192.168.1.40")
+
+    def test_local_ip_falls_back_when_udp_socket_cannot_be_created(self) -> None:
+        records = [
+            (socket.AF_INET, socket.SOCK_DGRAM, 0, "", ("192.168.1.40", 0)),
+        ]
+        with (
+            patch("backend.discovery.socket.socket", side_effect=OSError("no UDP socket")),
+            patch("backend.discovery.socket.getaddrinfo", return_value=records),
+        ):
+            self.assertEqual(get_local_ipv4(), "192.168.1.40")
 
     def test_request_parser_rejects_other_services_and_oversized_payloads(self) -> None:
         self.assertTrue(is_discovery_request(b'{"service":"pc-deck","type":"discover"}'))
@@ -60,7 +116,7 @@ class DiscoveryServiceTests(unittest.TestCase):
         service = DiscoveryService(
             announcement_interval=0.01,
             hostname_provider=lambda: "TEST-PC",
-            ip_resolver=lambda _remote: "192.168.1.25",
+            ip_resolver=lambda: "192.168.1.25",
         )
         sender = RecordingSocket()
         thread = threading.Thread(target=service._announce_periodically, args=(sender,), daemon=True)
@@ -86,7 +142,7 @@ class DiscoveryServiceTests(unittest.TestCase):
             broadcast_address="127.0.0.1",
             announcement_interval=60,
             hostname_provider=lambda: "TEST-PC",
-            ip_resolver=lambda _remote: "192.168.1.25",
+            ip_resolver=lambda: "192.168.1.25",
         )
         client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         client.settimeout(2.0)
@@ -113,6 +169,13 @@ class DiscoveryServiceTests(unittest.TestCase):
 
 
 class DiscoveryLifespanTests(unittest.IsolatedAsyncioTestCase):
+    async def test_capacitor_localhost_origin_is_allowed_by_cors(self) -> None:
+        cors_middleware = next(
+            middleware for middleware in main.app.user_middleware if middleware.cls is CORSMiddleware
+        )
+        self.assertIn("http://localhost", cors_middleware.kwargs["allow_origins"])
+        self.assertIn("Authorization", cors_middleware.kwargs["allow_headers"])
+
     async def test_fastapi_lifespan_starts_and_stops_discovery(self) -> None:
         class FakeTimerManager:
             restored = False

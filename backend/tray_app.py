@@ -17,7 +17,8 @@ import uvicorn
 from PIL import Image, ImageDraw
 
 from backend.auth import auth_manager
-from backend.main import app, get_local_ips
+from backend.discovery import get_local_ipv4
+from backend.main import app
 
 HOST = "0.0.0.0"
 PORT = 8000
@@ -45,9 +46,8 @@ def create_uvicorn_config() -> uvicorn.Config:
 
 
 def service_url() -> str:
-    """Return the first usable local IPv4 URL, or the local-only fallback."""
-    addresses = get_local_ips()
-    return f"http://{addresses[0] if addresses else '127.0.0.1'}:{PORT}"
+    """Return the shared local IPv4 URL used by LAN discovery."""
+    return f"http://{get_local_ipv4()}:{PORT}"
 
 
 def create_tray_image() -> Image.Image:

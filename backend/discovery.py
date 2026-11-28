@@ -18,29 +18,62 @@ MAX_DISCOVERY_MESSAGE_SIZE = 1024
 logger = logging.getLogger(__name__)
 
 
-def resolve_local_ipv4(remote_host: str | None = None) -> str:
-    """Return the IPv4 address Windows would use to reach a LAN peer."""
-    target = remote_host or "192.0.2.1"
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+_VIRTUAL_IPV4_NETWORK = ipaddress.ip_network("172.16.0.0/12")
+
+
+def _ipv4_priority(address: str) -> int:
     try:
-        probe.connect((target, 9))
-        address = probe.getsockname()[0]
-        if not ipaddress.ip_address(address).is_loopback:
-            return address
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return -1
+    if (
+        parsed.version != 4
+        or parsed.is_loopback
+        or parsed.is_link_local
+        or parsed.is_unspecified
+        or parsed.is_multicast
+        or parsed.is_reserved
+    ):
+        return -1
+    if parsed in _VIRTUAL_IPV4_NETWORK:
+        return 1
+    if parsed in ipaddress.ip_network("10.0.0.0/8") or parsed in ipaddress.ip_network("192.168.0.0/16"):
+        return 3
+    if parsed.is_private:
+        return 2
+    return 1
+
+
+def get_local_ipv4() -> str:
+    """Prefer the address selected by the default route, not a virtual NIC."""
+    route_address: str | None = None
+    probe: socket.socket | None = None
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("8.8.8.8", 80))
+        route_address = probe.getsockname()[0]
+        if _ipv4_priority(route_address) > 1:
+            return route_address
     except OSError:
         pass
     finally:
-        probe.close()
+        if probe is not None:
+            probe.close()
 
+    addresses: set[str] = set()
+    if route_address:
+        addresses.add(route_address)
     try:
-        addresses = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+        for result in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            address = result[4][0]
+            if isinstance(address, str):
+                addresses.add(address)
     except OSError:
-        addresses = []
-    for result in addresses:
-        address = result[4][0]
-        parsed = ipaddress.ip_address(address)
-        if not parsed.is_loopback and not parsed.is_link_local and not parsed.is_unspecified:
-            return address
+        pass
+
+    candidates = [address for address in addresses if _ipv4_priority(address) >= 1]
+    if candidates:
+        return max(candidates, key=_ipv4_priority)
     return "127.0.0.1"
 
 
@@ -90,7 +123,7 @@ class DiscoveryService:
         broadcast_address: str = "255.255.255.255",
         announcement_interval: float = ANNOUNCEMENT_INTERVAL_SECONDS,
         hostname_provider: Callable[[], str] = socket.gethostname,
-        ip_resolver: Callable[[str | None], str] = resolve_local_ipv4,
+        ip_resolver: Callable[[], str] = get_local_ipv4,
         version: str = APP_VERSION,
     ) -> None:
         self.bind_host = bind_host
@@ -164,10 +197,10 @@ class DiscoveryService:
         self._listener_thread = None
         self._announcement_thread = None
 
-    def _payload(self, message_type: str, remote_host: str | None = None) -> bytes:
+    def _payload(self, message_type: str) -> bytes:
         payload = build_discovery_payload(
             message_type=message_type,
-            ip=self.ip_resolver(remote_host),
+            ip=self.ip_resolver(),
             name=self.hostname_provider(),
             port=self.service_port,
             version=self.version,
@@ -188,7 +221,7 @@ class DiscoveryService:
             if not is_discovery_request(data):
                 continue
             try:
-                listener.sendto(self._payload("response", address[0]), address)
+                listener.sendto(self._payload("response"), address)
             except OSError:
                 if not self._stop_event.is_set():
                     logger.debug("Could not reply to a LAN discovery request", exc_info=True)

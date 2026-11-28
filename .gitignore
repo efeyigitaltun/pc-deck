@@ -66,6 +66,10 @@ node_modules/
 build/
 dist/
 .cache/
+mobile/node_modules/
+mobile/www/
+mobile/android/.gradle/
+mobile/android/app/build/
 
 # Operating-system artifacts
 Thumbs.db

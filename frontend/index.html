@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=13">
+    <link rel="stylesheet" href="/style.css?v=14">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -23,8 +23,18 @@
           </svg>
         </div>
         <p class="eyebrow">PC KONTROL MERKEZİ</p>
-        <h1>Cihaz Eşleştir</h1>
-        <p class="muted pairing-copy">Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.</p>
+        <h1 id="pairing-heading">Cihaz Eşleştir</h1>
+        <p id="pairing-description" class="muted pairing-copy">Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.</p>
+        <section id="pc-picker" class="pc-picker" aria-labelledby="pc-picker-heading" hidden>
+          <div class="pc-picker-heading"><strong id="pc-picker-heading">Yerel ağdaki bilgisayarlar</strong><button id="pc-discover" class="pc-discover-button" type="button">Yeniden tara</button></div>
+          <p id="pc-picker-status" class="muted pc-picker-status" role="status" aria-live="polite">Ağ taranıyor…</p>
+          <div id="pc-list" class="pc-list" role="list"></div>
+          <form id="pc-manual-form" class="pc-manual-form">
+            <label for="pc-address">IP adresini elle gir</label>
+            <div class="pc-manual-row"><input id="pc-address" name="address" type="text" inputmode="url" autocomplete="url" placeholder="192.168.1.25 veya 192.168.1.25:8000" required><button class="primary-button" type="submit">Bağlan</button></div>
+          </form>
+        </section>
+        <button id="pc-change-button" class="pc-change-button" type="button" hidden>Başka bilgisayar seç</button>
         <form id="pairing-form" class="pairing-form">
           <label for="pairing-code">Eşleştirme kodu</label>
           <input id="pairing-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" minlength="6" placeholder="000000" aria-describedby="pairing-message" required>
@@ -221,6 +231,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=13" defer></script>
+    <script src="/app.js?v=14" defer></script>
   </body>
 </html>

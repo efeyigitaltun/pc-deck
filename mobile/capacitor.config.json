@@ -1,0 +1,8 @@
+{
+  "appId": "com.pcdeck.kontrol",
+  "appName": "PC Kontrol Merkezi",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http"
+  }
+}

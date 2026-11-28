@@ -8,6 +8,10 @@ from backend import tray_app
 
 
 class TrayAppLoggingTests(unittest.TestCase):
+    def test_service_url_uses_shared_local_ipv4_resolver(self) -> None:
+        with patch.object(tray_app, "get_local_ipv4", return_value="192.168.1.40"):
+            self.assertEqual(tray_app.service_url(), "http://192.168.1.40:8000")
+
     def test_uvicorn_config_is_safe_when_standard_streams_are_none(self) -> None:
         redirected_streams = []
         with (

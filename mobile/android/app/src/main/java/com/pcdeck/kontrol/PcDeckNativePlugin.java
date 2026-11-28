@@ -1,0 +1,135 @@
+package com.pcdeck.kontrol;
+
+import android.app.Activity;
+import android.content.Context;
+import android.net.wifi.WifiManager;
+import android.view.Window;
+import android.view.WindowManager;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONObject;
+
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+@CapacitorPlugin(name = "PcDeckNative")
+public class PcDeckNativePlugin extends Plugin {
+    private static final int DISCOVERY_PORT = 45890;
+    private static final int MAX_PACKET_SIZE = 1024;
+
+    @PluginMethod
+    public void discover(PluginCall call) {
+        Integer requestedTimeout = call.getInt("timeoutMs");
+        int timeoutMs = requestedTimeout == null ? 3000 : Math.max(500, Math.min(10000, requestedTimeout));
+        new Thread(() -> performDiscovery(call, timeoutMs), "pc-deck-udp-discovery").start();
+    }
+
+    private void performDiscovery(PluginCall call, int timeoutMs) {
+        DatagramSocket socket = null;
+        WifiManager.MulticastLock multicastLock = null;
+        try {
+            Context context = getContext().getApplicationContext();
+            WifiManager wifiManager = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+            if (wifiManager != null) {
+                multicastLock = wifiManager.createMulticastLock("pc-deck-discovery");
+                multicastLock.setReferenceCounted(false);
+                multicastLock.acquire();
+            }
+
+            socket = new DatagramSocket(null);
+            socket.setReuseAddress(true);
+            socket.bind(new InetSocketAddress(0));
+            socket.setBroadcast(true);
+
+            byte[] request = "{\"service\":\"pc-deck\",\"type\":\"discover\"}"
+                    .getBytes(StandardCharsets.UTF_8);
+            DatagramPacket query = new DatagramPacket(
+                    request,
+                    request.length,
+                    InetAddress.getByName("255.255.255.255"),
+                    DISCOVERY_PORT
+            );
+            socket.send(query);
+
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            Map<String, JSObject> discovered = new LinkedHashMap<>();
+            byte[] buffer = new byte[MAX_PACKET_SIZE];
+            while (System.currentTimeMillis() < deadline) {
+                int remainingMs = (int) Math.max(1, Math.min(400, deadline - System.currentTimeMillis()));
+                socket.setSoTimeout(remainingMs);
+                DatagramPacket response = new DatagramPacket(buffer, buffer.length);
+                try {
+                    socket.receive(response);
+                } catch (SocketTimeoutException timeout) {
+                    continue;
+                }
+                JSONObject payload;
+                try {
+                    payload = new JSONObject(
+                            new String(response.getData(), response.getOffset(), response.getLength(), StandardCharsets.UTF_8)
+                    );
+                } catch (org.json.JSONException invalidPacket) {
+                    continue;
+                }
+                String type = payload.optString("type", "");
+                if (!"pc-deck".equals(payload.optString("service", ""))
+                        || !("response".equals(type) || "announce".equals(type))) {
+                    continue;
+                }
+
+                String ip = payload.optString("ip", "");
+                int port = payload.optInt("port", 0);
+                if (ip.isEmpty() || port < 1 || port > 65535) continue;
+                JSObject pc = new JSObject();
+                pc.put("service", "pc-deck");
+                pc.put("name", payload.optString("name", ip));
+                pc.put("ip", ip);
+                pc.put("port", port);
+                pc.put("version", payload.optString("version", ""));
+                discovered.put(ip + ":" + port, pc);
+            }
+
+            JSArray pcs = new JSArray();
+            for (JSObject pc : discovered.values()) pcs.put(pc);
+            JSObject result = new JSObject();
+            result.put("pcs", pcs);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Yerel ağ bilgisayar keşfi başarısız oldu.", error);
+        } finally {
+            if (socket != null) socket.close();
+            if (multicastLock != null && multicastLock.isHeld()) multicastLock.release();
+        }
+    }
+
+    @PluginMethod
+    public void setKeepScreenOn(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled"));
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Android etkinliği kullanılabilir değil.");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            Window window = activity.getWindow();
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+            call.resolve();
+        });
+    }
+}

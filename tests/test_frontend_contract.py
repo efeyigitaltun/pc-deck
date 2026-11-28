@@ -100,9 +100,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=13"', self.html)
-        self.assertIn('src="/app.js?v=13"', self.html)
-        self.assertIn("pc-kontrol-shell-v13", self.service_worker)
+        self.assertIn('href="/style.css?v=14"', self.html)
+        self.assertIn('src="/app.js?v=14"', self.html)
+        self.assertIn("pc-kontrol-shell-v14", self.service_worker)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -124,7 +124,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=13")', self.js)
+        self.assertIn('register("/sw.js?v=14")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -161,7 +161,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=13")', self.js)
+        self.assertIn('register("/sw.js?v=14")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -200,10 +200,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=13")', self.js)
-        self.assertIn("pc-kontrol-shell-v13", self.service_worker)
-        self.assertIn('"/style.css?v=13"', self.service_worker)
-        self.assertIn('"/app.js?v=13"', self.service_worker)
+        self.assertIn('register("/sw.js?v=14")', self.js)
+        self.assertIn("pc-kontrol-shell-v14", self.service_worker)
+        self.assertIn('"/style.css?v=14"', self.service_worker)
+        self.assertIn('"/app.js?v=14"', self.service_worker)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
         for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30"):
@@ -331,6 +331,41 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"@media\s*\(orientation:\s*landscape\)[^{]*\{[^}]*repeat\(5,")
         self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*aspect-ratio:\s*1")
         self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*border-radius:\s*16px")
+
+    def test_native_android_connection_uses_discovery_and_per_pc_tokens(self) -> None:
+        self.assertIn('window.Capacitor?.isNativePlatform?.()', self.js)
+        self.assertIn("function apiUrl(path)", self.js)
+        self.assertIn("new URL(path, window.location.origin)", self.js)
+        self.assertIn("function webSocketUrl(path)", self.js)
+        self.assertIn("function tokenStorageKey(baseUrl = state.pcBaseUrl)", self.js)
+        self.assertIn('message.type === "screen_error"', self.js)
+        self.assertIn('fetch(apiUrl("/api/session")', self.js)
+        self.assertIn('const address = webSocketUrl("/ws/control")', self.js)
+        self.assertIn('new WebSocket(address, [CONTROL_PROTOCOL', self.js)
+        self.assertIn('new WebSocket(webSocketUrl("/ws/screen")', self.js)
+        self.assertIn("PcDeckBridge.discover({ timeoutMs: 3000 })", self.js)
+        self.assertIn('id="pc-picker"', self.html)
+        self.assertIn('id="pc-discover"', self.html)
+        self.assertIn('id="pc-manual-form"', self.html)
+        self.assertIn(".pc-card", self.css)
+
+        mobile_root = ROOT / "mobile"
+        config = json.loads((mobile_root / "capacitor.config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["appId"], "com.pcdeck.kontrol")
+        self.assertEqual(config["appName"], "PC Kontrol Merkezi")
+        self.assertTrue((mobile_root / "scripts" / "sync-web.mjs").is_file())
+        manifest = mobile_root / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
+        manifest_text = manifest.read_text(encoding="utf-8")
+        self.assertIn('android:usesCleartextTraffic="true"', manifest_text)
+        self.assertIn('android:name="android.permission.INTERNET"', manifest_text)
+        self.assertIn('android:name="android.permission.ACCESS_WIFI_STATE"', manifest_text)
+        self.assertIn('android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"', manifest_text)
+        java_root = mobile_root / "android" / "app" / "src" / "main" / "java" / "com" / "pcdeck" / "kontrol"
+        plugin = java_root / "PcDeckNativePlugin.java"
+        self.assertIn("DatagramSocket", plugin.read_text(encoding="utf-8"))
+        self.assertIn("registerPlugin(PcDeckNativePlugin.class)", (java_root / "MainActivity.java").read_text(encoding="utf-8"))
+        self.assertTrue((ROOT / ".github" / "workflows" / "build-apk.yml").is_file())
+        self.assertTrue((mobile_root / "package-lock.json").is_file())
 
     def test_bottom_navigation_has_three_equal_tabs_at_393px(self) -> None:
         tabs = [

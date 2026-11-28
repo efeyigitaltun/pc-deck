@@ -65,6 +65,7 @@ _SPECIAL_KEYS = {
     "right": VK_RIGHT,
     "space": VK_SPACE,
 }
+_SPECIAL_CHORDS = {"ctrl+c": ord("C"), "ctrl+v": ord("V")}
 _MOUSE_BUTTONS = {"left", "right", "middle"}
 _WINDOW_ACTIONS = {
     "alt_tab", "minimize", "maximize", "close", "snap_left", "snap_right",
@@ -254,7 +255,18 @@ class InputController:
             self._backend.send_key_events(events)
 
     def key_special(self, key: object) -> None:
-        if not isinstance(key, str) or key not in _SPECIAL_KEYS:
+        if not isinstance(key, str):
+            raise InputControlError("Özel tuş izin listesinde değil.")
+        chord_key = _SPECIAL_CHORDS.get(key)
+        if chord_key is not None:
+            self._backend.send_key_events([
+                KeyStroke(virtual_key=VK_CONTROL),
+                KeyStroke(virtual_key=chord_key),
+                KeyStroke(virtual_key=chord_key, flags=KEYEVENTF_KEYUP),
+                KeyStroke(virtual_key=VK_CONTROL, flags=KEYEVENTF_KEYUP),
+            ])
+            return
+        if key not in _SPECIAL_KEYS:
             raise InputControlError("Özel tuş izin listesinde değil.")
         self._backend.send_key_events(_key_pair(_SPECIAL_KEYS[key]))
 

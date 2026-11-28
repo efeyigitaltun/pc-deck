@@ -100,9 +100,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=15"', self.html)
-        self.assertIn('src="/app.js?v=15"', self.html)
-        self.assertIn("pc-kontrol-shell-v15", self.service_worker)
+        self.assertIn('href="/style.css?v=16"', self.html)
+        self.assertIn('src="/app.js?v=16"', self.html)
+        self.assertIn("pc-kontrol-shell-v16", self.service_worker)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -124,7 +124,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=15")', self.js)
+        self.assertIn('register("/sw.js?v=16")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -161,7 +161,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=15")', self.js)
+        self.assertIn('register("/sw.js?v=16")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -200,10 +200,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=15")', self.js)
-        self.assertIn("pc-kontrol-shell-v15", self.service_worker)
-        self.assertIn('"/style.css?v=15"', self.service_worker)
-        self.assertIn('"/app.js?v=15"', self.service_worker)
+        self.assertIn('register("/sw.js?v=16")', self.js)
+        self.assertIn("pc-kontrol-shell-v16", self.service_worker)
+        self.assertIn('"/style.css?v=16"', self.service_worker)
+        self.assertIn('"/app.js?v=16"', self.service_worker)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
         for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30"):
@@ -317,12 +317,16 @@ class FrontendContractTests(unittest.TestCase):
             if attrs.get("id")
         }
         self.assertIn("deck-fullscreen-toggle", ids)
+        self.assertIn("deck-fullscreen-controls", ids)
         self.assertIn("deck-fullscreen-exit", ids)
         self.assertIn('enterLandscapeFullscreen(deckPanel, "deck")', self.js)
         self.assertIn('exitLandscapeFullscreen()', self.js)
         self.assertIn("#panel-deck.is-fullscreen .deck-grid", self.css)
         self.assertRegex(self.css, r"grid-template-columns:\s*repeat\(5,")
         self.assertRegex(self.css, r"grid-template-rows:\s*repeat\(3,")
+        self.assertIn("padding: clamp(10px, 2.2vh, 18px)", self.css)
+        self.assertIn('preserveAspectRatio="xMidYMid meet"', self.js)
+        self.assertNotIn(".deck-fullscreen-exit { position: fixed", self.css)
         self.assertIn(".app-shell.is-deck-fullscreen > .bottom-nav", self.css)
 
     def test_landscape_fullscreen_native_bridge_and_manifest_contract(self) -> None:
@@ -342,6 +346,28 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("setImmersiveMode: (options) => PcDeckNative.setImmersiveMode(options)", bridge)
         self.assertIn("pcdeckbackbutton", activity)
         self.assertRegex(manifest, r'android:configChanges="[^"]*orientation[^"]*screenSize[^"]*smallestScreenSize[^"]*screenLayout')
+
+    def test_live_screen_keyboard_is_available_in_normal_and_fullscreen_modes(self) -> None:
+        ids = {
+            attrs.get("id")
+            for _tag, attrs in self.parser.elements
+            if attrs.get("id")
+        }
+        for element_id in (
+            "screen-keyboard-toggle", "screen-fullscreen-keyboard-toggle", "live-keyboard",
+            "live-keyboard-input", "live-keyboard-send", "live-keyboard-close", "live-keyboard-quickkeys",
+        ):
+            with self.subTest(element_id=element_id):
+                self.assertIn(element_id, ids)
+        for key in ("backspace", "enter", "escape", "tab", "space", "ctrl+c", "ctrl+v", "up", "down", "left", "right"):
+            with self.subTest(key=key):
+                self.assertIn(f'data-live-key="{key}"', self.html)
+        self.assertIn("function setLiveKeyboardOpen(", self.js)
+        self.assertIn("function sendLiveKeyboardText(", self.js)
+        self.assertIn('sendInputEvent({ type: "key_text", text })', self.js)
+        self.assertIn('sendInputEvent({ type: "key_special", key })', self.js)
+        self.assertIn('window.visualViewport?.addEventListener?.("resize", refreshScreenGeometry)', self.js)
+        self.assertIn("#panel-live.is-fullscreen .live-keyboard", self.css)
 
     def test_touchpad_sensitivity_persists_and_uses_wider_range(self) -> None:
         self.assertIn('const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity"', self.js)
@@ -396,6 +422,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('android:name="android.permission.INTERNET"', manifest_text)
         self.assertIn('android:name="android.permission.ACCESS_WIFI_STATE"', manifest_text)
         self.assertIn('android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"', manifest_text)
+        self.assertIn('android:windowSoftInputMode="adjustResize"', manifest_text)
         java_root = mobile_root / "android" / "app" / "src" / "main" / "java" / "com" / "pcdeck" / "kontrol"
         plugin = java_root / "PcDeckNativePlugin.java"
         self.assertIn("DatagramSocket", plugin.read_text(encoding="utf-8"))

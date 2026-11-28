@@ -77,6 +77,13 @@ const screenFullscreenToggle = document.querySelector("#screen-fullscreen-toggle
 const screenFullscreenExit = document.querySelector("#screen-fullscreen-exit");
 const screenFullscreenControlToggle = document.querySelector("#screen-fullscreen-control-toggle");
 const screenFullscreenZoomReset = document.querySelector("#screen-fullscreen-zoom-reset");
+const screenKeyboardToggle = document.querySelector("#screen-keyboard-toggle");
+const screenFullscreenKeyboardToggle = document.querySelector("#screen-fullscreen-keyboard-toggle");
+const liveKeyboard = document.querySelector("#live-keyboard");
+const liveKeyboardInput = document.querySelector("#live-keyboard-input");
+const liveKeyboardSend = document.querySelector("#live-keyboard-send");
+const liveKeyboardClose = document.querySelector("#live-keyboard-close");
+const liveKeyboardQuickkeys = document.querySelector("#live-keyboard-quickkeys");
 
 const state = {
   socket: null,
@@ -141,6 +148,7 @@ const state = {
   screenFrameCount: 0,
   screenFpsWindowStart: 0,
   screenFullscreenActive: false,
+  liveKeyboardOpen: false,
   deckFullscreenActive: false,
   landscapeFullscreenTarget: null,
   landscapeFullscreenMode: null,
@@ -221,11 +229,11 @@ const BRAND_ICONS = Object.freeze({
 });
 
 const ICONS = {
-  "volume-down": '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M10 25v14h11l15 12V13L21 25H10z" fill="currentColor"/><path d="M45 24a12 12 0 010 16" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M51 17a22 22 0 010 30" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".65"/></svg>',
-  "volume-up": '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M9 25v14h12l15 12V13L21 25H9z" fill="currentColor"/><path d="M45 24a12 12 0 010 16M51 17a22 22 0 010 30M57 10a32 32 0 010 44" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>',
-  mute: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M9 25v14h12l15 12V13L21 25H9z" fill="currentColor"/><path d="m46 24 12 16m0-16L46 40" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>',
-  "play-pause": '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M16 12v40l31-20-31-20z" fill="currentColor"/><path d="M53 16v32" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".72"/></svg>',
-  generic: '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="10" y="10" width="44" height="44" rx="10" stroke="currentColor" stroke-width="5"/><path d="M22 32h20M32 22v20" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>',
+  "volume-down": '<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true"><path d="M10 25v14h11l15 12V13L21 25H10z" fill="currentColor"/><path d="M45 24a12 12 0 010 16" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M51 17a22 22 0 010 30" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".65"/></svg>',
+  "volume-up": '<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true"><path d="M9 25v14h12l15 12V13L21 25H9z" fill="currentColor"/><path d="M45 24a12 12 0 010 16M51 17a22 22 0 010 30M57 10a32 32 0 010 44" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>',
+  mute: '<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true"><path d="M9 25v14h12l15 12V13L21 25H9z" fill="currentColor"/><path d="m46 24 12 16m0-16L46 40" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>',
+  "play-pause": '<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true"><path d="M16 12v40l31-20-31-20z" fill="currentColor"/><path d="M53 16v32" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".72"/></svg>',
+  generic: '<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true"><rect x="10" y="10" width="44" height="44" rx="10" stroke="currentColor" stroke-width="5"/><path d="M22 32h20M32 22v20" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>',
 };
 
 function iconMarkup(icon) {
@@ -1413,6 +1421,37 @@ function sendInputEvent(message) {
   }
 }
 
+function setLiveKeyboardOpen(open) {
+  const shouldOpen = Boolean(open);
+  state.liveKeyboardOpen = shouldOpen;
+  if (!shouldOpen && document.activeElement === liveKeyboardInput) liveKeyboardInput.blur();
+  liveKeyboard.hidden = !shouldOpen;
+  for (const toggle of [screenKeyboardToggle, screenFullscreenKeyboardToggle]) {
+    toggle.setAttribute("aria-expanded", String(shouldOpen));
+    toggle.setAttribute("aria-label", shouldOpen ? "Klavye kapat" : "Klavye aç");
+    toggle.title = shouldOpen ? "Klavye panelini kapat" : "Klavye";
+  }
+  if (shouldOpen) liveKeyboardInput.focus({ preventScroll: true });
+  refreshScreenGeometry();
+}
+
+function sendLiveKeyboardText(sendEnter = false) {
+  const text = liveKeyboardInput.value;
+  if (!text && !sendEnter) return false;
+  if (text && !sendInputEvent({ type: "key_text", text })) return false;
+  liveKeyboardInput.value = "";
+  if (sendEnter && !sendInputEvent({ type: "key_special", key: "enter" })) return false;
+  liveKeyboardInput.focus({ preventScroll: true });
+  return true;
+}
+
+function sendLiveKeyboardKey(key) {
+  if (liveKeyboardInput.value && !sendLiveKeyboardText()) return false;
+  const sent = sendInputEvent({ type: "key_special", key });
+  if (sent) liveKeyboardInput.focus({ preventScroll: true });
+  return sent;
+}
+
 function sendPointerMove(dx, dy) {
   const scaledX = dx * state.sensitivity + state.moveRemainderX;
   const scaledY = dy * state.sensitivity + state.moveRemainderY;
@@ -1811,6 +1850,20 @@ screenFullscreenToggle.addEventListener("click", () => {
   else void enterLandscapeFullscreen(screenPanel, "screen");
 });
 screenFullscreenExit.addEventListener("click", () => void exitLandscapeFullscreen());
+const toggleLiveKeyboard = () => setLiveKeyboardOpen(!state.liveKeyboardOpen);
+screenKeyboardToggle.addEventListener("click", toggleLiveKeyboard);
+screenFullscreenKeyboardToggle.addEventListener("click", toggleLiveKeyboard);
+liveKeyboardClose.addEventListener("click", () => setLiveKeyboardOpen(false));
+liveKeyboardSend.addEventListener("click", () => sendLiveKeyboardText());
+liveKeyboardInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  sendLiveKeyboardText(true);
+});
+liveKeyboardQuickkeys.addEventListener("click", (event) => {
+  const button = event.target.closest?.("button[data-live-key]");
+  if (button) sendLiveKeyboardKey(button.dataset.liveKey);
+});
 document.addEventListener("fullscreenchange", () => {
   const target = state.landscapeFullscreenTarget;
   if (!state.nativeMode && target) {
@@ -1830,6 +1883,8 @@ document.addEventListener("fullscreenchange", () => {
 window.addEventListener("resize", refreshScreenGeometry);
 window.addEventListener("orientationchange", refreshScreenGeometry);
 window.screen?.orientation?.addEventListener?.("change", refreshScreenGeometry);
+window.visualViewport?.addEventListener?.("resize", refreshScreenGeometry);
+window.visualViewport?.addEventListener?.("scroll", refreshScreenGeometry);
 if (typeof ResizeObserver !== "undefined") {
   new ResizeObserver(refreshScreenGeometry).observe(screenViewport);
 }
@@ -2240,6 +2295,7 @@ for (const tab of document.querySelectorAll(".nav-tab")) {
 function activateTab(selectedTab) {
   const enteringLive = selectedTab.dataset.tab === "live" && !isLiveTabActive();
   if (selectedTab.dataset.tab !== "live") {
+    setLiveKeyboardOpen(false);
     stopScreenStream();
     if (state.landscapeFullscreenMode === "screen") void exitLandscapeFullscreen();
   }
@@ -2279,7 +2335,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=15").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=16").catch(() => {});
   }
   if (state.nativeMode) {
     try {

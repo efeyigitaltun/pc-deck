@@ -261,6 +261,7 @@ class WebSocketProtocolTests(unittest.IsolatedAsyncioTestCase):
             {"type": "mouse_scroll", "dx": 120, "dy": -240},
             {"type": "key_text", "text": "İstanbul çığöşü", "request_id": "text-1"},
             {"type": "key_special", "key": "backspace", "request_id": "key-1"},
+            {"type": "key_special", "key": "ctrl+c", "request_id": "key-2"},
             {"type": "window_action", "action": "snap_left", "request_id": "window-1"},
         ]
 
@@ -275,10 +276,11 @@ class WebSocketProtocolTests(unittest.IsolatedAsyncioTestCase):
             ("mouse_scroll", 120, -240),
             ("key_text", "İstanbul çığöşü"),
             ("key_special", "backspace"),
+            ("key_special", "ctrl+c"),
             ("window_action", "snap_left"),
         ])
         results = [item for item in socket.sent if item.get("type") == "command_result"]
-        self.assertEqual([item["request_id"] for item in results], ["mouse-1", "text-1", "key-1", "window-1"])
+        self.assertEqual([item["request_id"] for item in results], ["mouse-1", "text-1", "key-1", "key-2", "window-1"])
         self.assertTrue(all(item["ok"] for item in results))
 
     async def test_mouse_move_is_routed_and_sampled_in_terminal_log(self) -> None:

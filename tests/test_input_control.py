@@ -14,6 +14,7 @@ from backend.input_control import (
     MOUSEEVENTF_MOVE,
     MOUSEEVENTF_VIRTUALDESK,
     MOUSEEVENTF_WHEEL,
+    VK_CONTROL,
     VK_RETURN,
     WM_CLOSE,
     InputControlError,
@@ -215,7 +216,7 @@ class InputControllerTests(unittest.TestCase):
             self.controller.key_text("x" * 4097)
 
     def test_special_keys_and_window_shortcuts_use_fixed_maps(self) -> None:
-        for key in ("enter", "backspace", "tab", "escape", "up", "down", "left", "right", "space"):
+        for key in ("enter", "backspace", "tab", "escape", "up", "down", "left", "right", "space", "ctrl+c", "ctrl+v"):
             self.controller.key_special(key)
         self.controller.window_action("alt_tab")
         self.controller.window_action("snap_left")
@@ -230,7 +231,29 @@ class InputControllerTests(unittest.TestCase):
         with self.assertRaises(InputControlError):
             self.controller.key_special("win+r")
         with self.assertRaises(InputControlError):
+            self.controller.key_special("ctrl+alt+delete")
+        with self.assertRaises(InputControlError):
             self.controller.window_action("run_command")
+
+    def test_clipboard_shortcuts_send_control_chords_in_order(self) -> None:
+        self.controller.key_special("ctrl+c")
+        self.controller.key_special("ctrl+v")
+
+        expected = [
+            [
+                KeyStroke(virtual_key=VK_CONTROL),
+                KeyStroke(virtual_key=ord("C")),
+                KeyStroke(virtual_key=ord("C"), flags=KEYEVENTF_KEYUP),
+                KeyStroke(virtual_key=VK_CONTROL, flags=KEYEVENTF_KEYUP),
+            ],
+            [
+                KeyStroke(virtual_key=VK_CONTROL),
+                KeyStroke(virtual_key=ord("V")),
+                KeyStroke(virtual_key=ord("V"), flags=KEYEVENTF_KEYUP),
+                KeyStroke(virtual_key=VK_CONTROL, flags=KEYEVENTF_KEYUP),
+            ],
+        ]
+        self.assertEqual(self.backend.key_batches, expected)
 
     def test_release_all_releases_drag_button_and_modifier_after_failure(self) -> None:
         self.controller.mouse_button("left", "down")

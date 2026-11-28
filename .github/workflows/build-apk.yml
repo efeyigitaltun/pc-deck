@@ -124,14 +124,21 @@ jobs:
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
-          pattern: PCKontrolMerkezi-*
+          pattern: PCKontrolMerkezi*
           merge-multiple: true
           path: release-assets
+
+      - name: Verify downloaded release assets
+        run: |
+          ls -la release-assets
+          test -f release-assets/PCKontrolMerkezi-debug.apk
+          test -f release-assets/PCKontrolMerkezi.exe
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            release-assets/PCKontrolMerkezi.exe
             release-assets/PCKontrolMerkezi-debug.apk
+            release-assets/PCKontrolMerkezi.exe

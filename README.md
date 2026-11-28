@@ -34,20 +34,19 @@ Windows bilgisayarınızı Android telefon veya mobil tarayıcı üzerinden kont
 
 ## Hızlı Kurulum (Son Kullanıcı)
 
+Yayımlanmış en güncel sürümün Windows ve Android kurulum dosyalarını [Releases](https://github.com/efeyigitaltun/pc-deck/releases/latest) sayfasından doğrudan indirebilirsiniz.
+
 ### Windows PC
 
-1. Hazır `PCKontrolMerkezi.exe` dosyasını çalıştırın. Kaynak koddan üretmek için [Windows derleme](#windows-exe-derlemesi) bölümüne bakın.
+1. Releases sayfasından `PCKontrolMerkezi.exe` dosyasını indirin ve çalıştırın. Kaynak koddan üretmek için [Windows derleme](#windows-exe-derlemesi) bölümüne bakın.
 2. Windows Güvenlik Duvarı izin isterse **Özel ağlar** için erişime izin verin. Telefon ve PC aynı yerel ağa bağlanacaksa TCP `8000` ve UDP `45890` trafiği açık olmalıdır.
 3. Sistem tepsisindeki PC Kontrol Merkezi simgesinden eşleştirme kodunu görüntüleyin veya **Eşleştirme Kodunu Kopyala** seçeneğini kullanın.
 
 ### Android telefon
 
-1. [GitHub Actions — Build Android APK](https://github.com/efeyigitaltun/pc-deck/actions/workflows/build-apk.yml) sayfasında son başarılı çalıştırmayı açın. Henüz bir çalıştırma yoksa **Run workflow** ile başlatın.
-2. **Artifacts** bölümündeki `PCKontrolMerkezi-debug.apk` öğesini indirin. GitHub Artifact indirmesi ZIP biçimindedir; ZIP'i açıp içindeki APK dosyasını çıkarın.
-3. APK'yı telefona aktarın, istenirse bu kaynaktan uygulama yükleme izni verin ve APK'yı kurun.
-4. Uygulamayı açıp aynı ağdaki PC'yi seçin. Tepsi menüsündeki tek kullanımlık 6 haneli kodu girerek eşleştirin.
-
-> APK artifact'leri GitHub Actions tarafından 14 gün saklanır. Süresi dolmuşsa workflow'u yeniden çalıştırın.
+1. Releases sayfasından `PCKontrolMerkezi-debug.apk` dosyasını doğrudan indirin; APK'yı ZIP içinden çıkarmanız gerekmez.
+2. APK'yı telefona aktarın, istenirse bu kaynaktan uygulama yükleme izni verin ve APK'yı kurun.
+3. Uygulamayı açıp aynı ağdaki PC'yi seçin. Tepsi menüsündeki tek kullanımlık 6 haneli kodu girerek eşleştirin.
 
 ## Proje Yapısı
 
@@ -157,11 +156,12 @@ npm run sync:android
 
 `sync:android`, önce `frontend/` ve Capacitor köprüsünü `mobile/www/` içine eşitler, ardından Android projesiyle senkronize eder. Bu adım APK derlemesi yapmaz.
 
-APK derlemesi `.github/workflows/build-apk.yml` üzerinden yürütülür:
+Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yürütülür:
 
-- `frontend/`, `mobile/` veya workflow dosyasına gelen push'larda otomatik başlar; GitHub Actions arayüzünden elle de çalıştırılabilir.
-- Java 21, Node.js 24, Android API 35 ve Build Tools 35.0.0 kullanır.
-- Debug APK'yı `PCKontrolMerkezi-debug.apk` adlı Artifact olarak yükler (14 gün saklama süresi).
+- `main` dalındaki ilgili kaynak değişiklikleri iki derlemeyi de başlatır; workflow GitHub Actions arayüzünden elle de çalıştırılabilir.
+- Android işi Java 21, Node.js 24, Android API 35 ve Build Tools 35.0.0 kullanır. Windows işi Python 3.11 ile `pc_kontrol.spec` dosyasını paketler.
+- Normal workflow çalıştırmalarında `PCKontrolMerkezi-debug.apk` ve `PCKontrolMerkezi.exe` dosyaları 14 gün saklanan Actions Artifact'leri olarak yüklenir.
+- `v*` biçimindeki bir sürüm etiketi pushlandığında iki derleme tamamlanır ve her iki dosya otomatik sürüm notlarıyla aynı GitHub Release'e doğrudan eklenir. Örnek etiket: `v1.0.0`.
 
 ## Sorun Giderme
 
@@ -182,9 +182,9 @@ adb reverse tcp:8000 tcp:8000
 
 Ardından uygulamada PC adresini elle `http://127.0.0.1:8000` olarak girin. USB yönlendirmesi HTTP bağlantısını taşır; UDP keşfinin çalışması için Wi-Fi yerine bu adresi elle seçin.
 
-### APK'yı Actions'tan indirme
+### Sürüm dosyalarını indirme
 
-GitHub Actions Artifact indirmesi ZIP olarak gelir. ZIP'i bilgisayarda açın, `PCKontrolMerkezi-debug.apk` dosyasını çıkarıp telefona aktarın. Artifact artık listede yoksa workflow'u yeniden çalıştırın; Artifact'ler 14 gün sonra silinir.
+`PCKontrolMerkezi.exe` ve `PCKontrolMerkezi-debug.apk` dosyaları yayımlanmış sürümlerin [Releases](https://github.com/efeyigitaltun/pc-deck/releases/latest) sayfasındaki varlıklar bölümünden doğrudan indirilir; APK'yı ZIP'ten çıkarmak gerekmez. Yeni bir sürüm henüz yayımlanmadıysa GitHub Actions çalıştırmasının Artifact'leri geçici alternatif olabilir; bunlar ZIP olarak indirilir ve 14 gün sonra silinir.
 
 ### PWA kurulumu ve ekranı açık tutma
 

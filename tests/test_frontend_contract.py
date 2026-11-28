@@ -100,9 +100,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=17"', self.html)
-        self.assertIn('src="/app.js?v=17"', self.html)
-        self.assertIn("pc-kontrol-shell-v17", self.service_worker)
+        self.assertIn('href="/style.css?v=18"', self.html)
+        self.assertIn('src="/app.js?v=18"', self.html)
+        self.assertIn("pc-kontrol-shell-v18", self.service_worker)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -124,7 +124,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=17")', self.js)
+        self.assertIn('register("/sw.js?v=18")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -161,7 +161,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=17")', self.js)
+        self.assertIn('register("/sw.js?v=18")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -200,10 +200,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=17")', self.js)
-        self.assertIn("pc-kontrol-shell-v17", self.service_worker)
-        self.assertIn('"/style.css?v=17"', self.service_worker)
-        self.assertIn('"/app.js?v=17"', self.service_worker)
+        self.assertIn('register("/sw.js?v=18")', self.js)
+        self.assertIn("pc-kontrol-shell-v18", self.service_worker)
+        self.assertIn('"/style.css?v=18"', self.service_worker)
+        self.assertIn('"/app.js?v=18"', self.service_worker)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
         for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30"):
@@ -398,6 +398,26 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('sendInputEvent({ type: "key_special", key })', self.js)
         self.assertIn('window.visualViewport?.addEventListener?.("resize", refreshScreenGeometry)', self.js)
         self.assertIn("#panel-live.is-fullscreen .live-keyboard", self.css)
+
+    def test_live_keyboard_quickkeys_preserve_focus_and_repeat_held_keys(self) -> None:
+        quickkeys = [
+            attrs for tag, attrs in self.parser.elements
+            if tag == "button" and attrs.get("data-live-key")
+        ]
+        self.assertEqual(len(quickkeys), 11)
+        for attrs in quickkeys:
+            with self.subTest(key=attrs["data-live-key"]):
+                self.assertEqual(attrs.get("tabindex"), "-1")
+
+        self.assertNotIn("liveKeyboardInput.focus(", self.js)
+        self.assertIn("const LIVE_KEY_REPEAT_DELAY_MS = 400", self.js)
+        self.assertIn("const LIVE_KEY_REPEAT_INTERVAL_MS = 75", self.js)
+        self.assertIn('liveKeyboardQuickkeys.addEventListener("pointerdown"', self.js)
+        self.assertIn('liveKeyboardQuickkeys.addEventListener("mousedown"', self.js)
+        self.assertIn('button.addEventListener("pointerleave"', self.js)
+        self.assertIn('window.addEventListener("pointerup"', self.js)
+        self.assertIn('window.addEventListener("pointercancel"', self.js)
+        self.assertIn('window.addEventListener("blur"', self.js)
 
     def test_touchpad_sensitivity_persists_and_uses_wider_range(self) -> None:
         self.assertIn('const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity"', self.js)

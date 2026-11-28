@@ -84,6 +84,13 @@ const liveKeyboardInput = document.querySelector("#live-keyboard-input");
 const liveKeyboardSend = document.querySelector("#live-keyboard-send");
 const liveKeyboardClose = document.querySelector("#live-keyboard-close");
 const liveKeyboardQuickkeys = document.querySelector("#live-keyboard-quickkeys");
+const LIVE_KEY_REPEAT_DELAY_MS = 400;
+const LIVE_KEY_REPEAT_INTERVAL_MS = 75;
+const LIVE_KEY_REPEAT_KEYS = new Set(["backspace", "up", "down", "left", "right"]);
+let liveKeyRepeatTimer = null;
+let liveKeyRepeatButton = null;
+let liveKeyRepeatPointerId = null;
+let liveKeyRepeatClickButton = null;
 
 const state = {
   socket: null,
@@ -1422,17 +1429,62 @@ function sendInputEvent(message) {
   }
 }
 
+function stopLiveKeyboardKeyRepeat() {
+  window.clearTimeout(liveKeyRepeatTimer);
+  liveKeyRepeatTimer = null;
+  liveKeyRepeatButton = null;
+}
+
+function clearLiveKeyboardKeyRepeat() {
+  stopLiveKeyboardKeyRepeat();
+  liveKeyRepeatPointerId = null;
+  liveKeyRepeatClickButton = null;
+}
+
+function scheduleLiveKeyboardKeyRepeat(delay) {
+  liveKeyRepeatTimer = window.setTimeout(() => {
+    const button = liveKeyRepeatButton;
+    if (!button) return;
+    if (!sendLiveKeyboardKey(button.dataset.liveKey)) {
+      stopLiveKeyboardKeyRepeat();
+      return;
+    }
+    scheduleLiveKeyboardKeyRepeat(LIVE_KEY_REPEAT_INTERVAL_MS);
+  }, delay);
+}
+
+function startLiveKeyboardKeyRepeat(button, pointerId) {
+  clearLiveKeyboardKeyRepeat();
+  const key = button.dataset.liveKey;
+  if (!LIVE_KEY_REPEAT_KEYS.has(key)) return;
+  liveKeyRepeatPointerId = pointerId;
+  liveKeyRepeatClickButton = button;
+  if (!sendLiveKeyboardKey(key)) return;
+  liveKeyRepeatButton = button;
+  scheduleLiveKeyboardKeyRepeat(LIVE_KEY_REPEAT_DELAY_MS);
+}
+
+function finishLiveKeyboardKeyRepeat(event, cancelled = false) {
+  if (liveKeyRepeatPointerId === null || liveKeyRepeatPointerId !== event.pointerId) return;
+  const button = liveKeyRepeatClickButton;
+  stopLiveKeyboardKeyRepeat();
+  liveKeyRepeatPointerId = null;
+  if (cancelled || (button && !button.contains(event.target))) liveKeyRepeatClickButton = null;
+}
+
 function setLiveKeyboardOpen(open) {
   const shouldOpen = Boolean(open);
   state.liveKeyboardOpen = shouldOpen;
-  if (!shouldOpen && document.activeElement === liveKeyboardInput) liveKeyboardInput.blur();
+  if (!shouldOpen) {
+    clearLiveKeyboardKeyRepeat();
+    if (document.activeElement === liveKeyboardInput) liveKeyboardInput.blur();
+  }
   liveKeyboard.hidden = !shouldOpen;
   for (const toggle of [screenKeyboardToggle, screenFullscreenKeyboardToggle]) {
     toggle.setAttribute("aria-expanded", String(shouldOpen));
     toggle.setAttribute("aria-label", shouldOpen ? "Klavye kapat" : "Klavye aç");
     toggle.title = shouldOpen ? "Klavye panelini kapat" : "Klavye";
   }
-  if (shouldOpen) liveKeyboardInput.focus({ preventScroll: true });
   refreshScreenGeometry();
 }
 
@@ -1442,15 +1494,12 @@ function sendLiveKeyboardText(sendEnter = false) {
   if (text && !sendInputEvent({ type: "key_text", text })) return false;
   liveKeyboardInput.value = "";
   if (sendEnter && !sendInputEvent({ type: "key_special", key: "enter" })) return false;
-  liveKeyboardInput.focus({ preventScroll: true });
   return true;
 }
 
 function sendLiveKeyboardKey(key) {
   if (liveKeyboardInput.value && !sendLiveKeyboardText()) return false;
-  const sent = sendInputEvent({ type: "key_special", key });
-  if (sent) liveKeyboardInput.focus({ preventScroll: true });
-  return sent;
+  return sendInputEvent({ type: "key_special", key });
 }
 
 function sendPointerMove(dx, dy) {
@@ -1637,6 +1686,7 @@ function syncKeyboardDraft() {
 }
 
 function resetInputUiAfterDisconnect() {
+  clearLiveKeyboardKeyRepeat();
   state.inputOfflineNotified = false;
   state.keyboardComposing = false;
   state.dragLocked = false;
@@ -1861,9 +1911,32 @@ liveKeyboardInput.addEventListener("keydown", (event) => {
   event.preventDefault();
   sendLiveKeyboardText(true);
 });
+liveKeyboardQuickkeys.addEventListener("pointerdown", (event) => {
+  const button = event.target.closest?.("button[data-live-key]");
+  if (!button) return;
+  event.preventDefault();
+  clearLiveKeyboardKeyRepeat();
+  if (event.button === 0 && event.isPrimary !== false) {
+    startLiveKeyboardKeyRepeat(button, event.pointerId);
+  }
+});
+liveKeyboardQuickkeys.addEventListener("mousedown", (event) => {
+  if (event.target.closest?.("button[data-live-key]")) event.preventDefault();
+});
+for (const button of liveKeyboardQuickkeys.querySelectorAll("button[data-live-key]")) {
+  button.addEventListener("pointerleave", () => {
+    if (liveKeyRepeatButton === button) stopLiveKeyboardKeyRepeat();
+  });
+}
+window.addEventListener("pointerup", (event) => finishLiveKeyboardKeyRepeat(event));
+window.addEventListener("pointercancel", (event) => finishLiveKeyboardKeyRepeat(event, true));
+window.addEventListener("blur", clearLiveKeyboardKeyRepeat);
 liveKeyboardQuickkeys.addEventListener("click", (event) => {
   const button = event.target.closest?.("button[data-live-key]");
-  if (button) sendLiveKeyboardKey(button.dataset.liveKey);
+  if (!button) return;
+  const suppressClick = liveKeyRepeatClickButton === button;
+  liveKeyRepeatClickButton = null;
+  if (!suppressClick) sendLiveKeyboardKey(button.dataset.liveKey);
 });
 document.addEventListener("fullscreenchange", () => {
   const target = state.landscapeFullscreenTarget;
@@ -2249,6 +2322,7 @@ document.addEventListener("visibilitychange", () => {
       void startScreenStream();
     }
   } else {
+    clearLiveKeyboardKeyRepeat();
     stopScreenStream();
   }
 });
@@ -2336,7 +2410,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=17").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=18").catch(() => {});
   }
   if (state.nativeMode) {
     try {

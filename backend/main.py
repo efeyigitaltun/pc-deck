@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import ipaddress
 import json
 import logging
@@ -27,6 +28,7 @@ from pydantic import BaseModel
 
 from .auth import PairingRateLimited, auth_manager
 from .deck_config import DeckConfigError, DeckConfigStore
+from .device_registry import ActiveDeviceRegistry
 from .discovery import DiscoveryService
 from .input_control import InputControlError, InputController
 from .paths import resource_path
@@ -41,6 +43,11 @@ from .screen_stream import (
 )
 from .system_control import SystemControlError, SystemController
 from .timer_manager import TimerManager, TimerOperationError
+from .virtual_display import (
+    DisplayOperationResult,
+    VirtualDisplayLifecycle,
+    VirtualDisplaySettingsError,
+)
 
 FRONTEND_DIR = resource_path("frontend")
 WS_SUBPROTOCOL = "pc-control.v1"
@@ -48,13 +55,23 @@ SCREEN_WS_SUBPROTOCOL = "pc-screen.v1"
 MAX_CONTROL_MESSAGE_LENGTH = 32_768
 MAX_SCREEN_CONFIG_LENGTH = 2_048
 SCREEN_ACK_TIMEOUT = 5.0
+VIRTUAL_MONITOR_ENUMERATION_TIMEOUT = 3.0
+VIRTUAL_MONITOR_POLL_INTERVAL = 0.25
 active_websockets: dict[WebSocket, str] = {}
 active_screen_websockets: dict[WebSocket, str] = {}
 logger = logging.getLogger(__name__)
 system_controller = SystemController()
 deck_config_store = DeckConfigStore()
 screen_capture = ScreenCapture()
+virtual_display_manager = VirtualDisplayLifecycle()
+active_device_registry = ActiveDeviceRegistry()
 input_controller_factory = InputController
+
+def shutdown_virtual_display() -> None:
+    virtual_display_manager.shutdown()
+
+
+atexit.register(shutdown_virtual_display)
 _INPUT_EVENT_TYPES = frozenset({
     "mouse_move", "mouse_button", "mouse_scroll", "key_text", "key_special",
     "window_action", "screen_click",
@@ -91,10 +108,15 @@ discovery_service = DiscoveryService()
 
 class PairRequest(BaseModel):
     code: str
+    device_name: str | None = None
 
 
 class DeckSaveRequest(BaseModel):
     buttons: list[dict[str, Any]]
+
+
+class VirtualDisplayToggleRequest(BaseModel):
+    enabled: bool
 
 
 def get_local_ips() -> list[str]:
@@ -147,9 +169,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         try:
-            discovery_service.stop()
+            await asyncio.to_thread(shutdown_virtual_display)
         finally:
-            await timer_manager.close()
+            try:
+                discovery_service.stop()
+            finally:
+                await timer_manager.close()
 
 
 app = FastAPI(
@@ -236,6 +261,14 @@ async def list_monitors(authorization: str | None = Header(default=None)) -> lis
     if not auth_manager.is_valid(bearer_token(authorization)):
         raise HTTPException(status_code=401, detail="Geçersiz veya kaldırılmış cihaz yetkisi.")
     try:
+        result = await asyncio.to_thread(virtual_display_manager.prepare_for_screen)
+        if result is not None and not result.success:
+            logger.warning("Sanal ekran otomatik açılamadı: %s", result.message)
+    except VirtualDisplaySettingsError:
+        logger.warning("Sanal ekran ayarları okunamadı; mevcut monitör listesi kullanılacak.", exc_info=True)
+    except Exception:
+        logger.exception("Sanal ekran hazırlığı başarısız; mevcut monitör listesi kullanılacak.")
+    try:
         return await asyncio.to_thread(screen_capture.list_monitors)
     except ScreenStreamError as exc:
         logger.exception("Aktif monitörler okunamadı")
@@ -256,7 +289,81 @@ async def pair_device(payload: PairRequest, request: Request) -> dict[str, str]:
 
     if token is None:
         raise HTTPException(status_code=401, detail="Eşleştirme kodu geçersiz veya daha önce kullanılmış.")
+    active_device_registry.set_identity(
+        token,
+        payload.device_name,
+        request.client.host if request.client else "Bilinmiyor",
+    )
     return {"device_token": token}
+
+
+@app.get("/api/virtual-display")
+async def get_virtual_display_status(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    if not auth_manager.is_valid(bearer_token(authorization)):
+        raise HTTPException(status_code=401, detail="Geçersiz veya kaldırılmış cihaz yetkisi.")
+    try:
+        return await asyncio.to_thread(virtual_display_manager.status)
+    except VirtualDisplaySettingsError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/virtual-display")
+async def set_virtual_display_state(
+    payload: VirtualDisplayToggleRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    if not auth_manager.is_valid(bearer_token(authorization)):
+        raise HTTPException(status_code=401, detail="Geçersiz veya kaldırılmış cihaz yetkisi.")
+    try:
+        previous_monitors = await asyncio.to_thread(screen_capture.list_monitors)
+    except ScreenStreamError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    try:
+        result: DisplayOperationResult = await asyncio.to_thread(
+            virtual_display_manager.set_selected_enabled,
+            payload.enabled,
+        )
+    except VirtualDisplaySettingsError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if not result.success:
+        raise HTTPException(status_code=409, detail=result.message)
+
+    new_monitor_id: int | None = None
+    try:
+        deadline = time.monotonic() + VIRTUAL_MONITOR_ENUMERATION_TIMEOUT
+        while True:
+            monitors = await asyncio.to_thread(screen_capture.list_monitors)
+            previous_ids = {monitor["id"] for monitor in previous_monitors}
+            current_ids = {monitor["id"] for monitor in monitors}
+            added = [monitor for monitor in monitors if monitor["id"] not in previous_ids]
+            removed = bool(previous_ids - current_ids)
+            if payload.enabled and added:
+                new_monitor_id = added[-1]["id"]
+            if (
+                not result.changed
+                or (payload.enabled and new_monitor_id is not None)
+                or (not payload.enabled and removed)
+            ):
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(VIRTUAL_MONITOR_POLL_INTERVAL, remaining))
+    except ScreenStreamError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    try:
+        status = await asyncio.to_thread(virtual_display_manager.status)
+    except VirtualDisplaySettingsError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return {
+        **status,
+        "operation_message": result.message,
+        "monitors": monitors,
+        "new_monitor_id": new_monitor_id,
+    }
 
 
 @app.get("/api/deck")
@@ -303,12 +410,22 @@ async def unpair_device(authorization: str | None = Header(default=None)) -> JSO
         for websocket, active_token in list(connections.items()):
             if active_token == token:
                 connections.pop(websocket, None)
+                active_device_registry.disconnect(websocket)
                 try:
                     await websocket.close(code=1008, reason="Device authorization revoked")
                 except RuntimeError:
                     pass
 
     return JSONResponse({"revoked": True})
+
+
+def register_device_connection(websocket: WebSocket, token: str) -> None:
+    """Track a WebSocket under its paired device identity."""
+    query_params = getattr(websocket, "query_params", None)
+    device_name = query_params.get("device_name") if query_params is not None else None
+    client = getattr(websocket, "client", None)
+    address = getattr(client, "host", "Bilinmiyor")
+    active_device_registry.connect(token, websocket, device_name, address)
 
 
 def token_from_subprotocols(header: str | None) -> str | None:
@@ -566,6 +683,15 @@ async def screen_socket(websocket: WebSocket) -> None:
 
     await websocket.accept(subprotocol=SCREEN_WS_SUBPROTOCOL)
     active_screen_websockets[websocket] = token
+    register_device_connection(websocket, token)
+    try:
+        result = await asyncio.to_thread(virtual_display_manager.connect_client, websocket)
+        if result is not None and not result.success:
+            logger.warning("Sanal ekran ekran istemcisi bağlanırken açılamadı: %s", result.message)
+    except VirtualDisplaySettingsError:
+        logger.warning("Sanal ekran ayarları okunamadı; ekran akışı devam edecek.", exc_info=True)
+    except Exception:
+        logger.exception("Sanal ekran istemcisi kaydedilemedi; ekran akışı devam edecek.")
     capture = screen_capture
     frame_slot: LatestFrameSlot | None = None
     capture_task: asyncio.Task[None] | None = None
@@ -749,6 +875,11 @@ async def screen_socket(websocket: WebSocket) -> None:
             with suppress(asyncio.CancelledError):
                 await capture_task
         active_screen_websockets.pop(websocket, None)
+        active_device_registry.disconnect(websocket)
+        try:
+            await asyncio.to_thread(virtual_display_manager.disconnect_client, websocket)
+        except Exception:
+            logger.exception("Sanal ekran istemcisi kapatılırken yaşam döngüsü güncellenemedi.")
 
 
 @app.websocket("/ws/control")
@@ -762,6 +893,7 @@ async def control_socket(websocket: WebSocket) -> None:
     input_controller = input_controller_factory()
     await websocket.accept(subprotocol=WS_SUBPROTOCOL)
     active_websockets[websocket] = token
+    register_device_connection(websocket, token)
     try:
         await websocket.send_json(await timer_manager.snapshot())
         while True:
@@ -802,6 +934,7 @@ async def control_socket(websocket: WebSocket) -> None:
         pass
     finally:
         active_websockets.pop(websocket, None)
+        active_device_registry.disconnect(websocket)
         try:
             await asyncio.to_thread(input_controller.release_all)
         except Exception:

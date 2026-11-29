@@ -1,4 +1,5 @@
 const TOKEN_KEY = "pc-kontrol-device-token";
+const DEVICE_NAME_KEY = "pc-kontrol-device-name";
 const LAST_PC_KEY = "pc-kontrol-last-pc-url";
 const LAST_PC_NAME_KEY = "pc-kontrol-last-pc-name";
 const LOCAL_PC_URL_KEY = "pc-kontrol-local-pc-url";
@@ -9,6 +10,7 @@ const CONTROL_PROTOCOL = "pc-control.v1";
 const SCREEN_PROTOCOL = "pc-screen.v1";
 const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity";
 const SCREEN_MONITOR_KEY = "pc-kontrol-screen-monitor";
+const VIRTUAL_DISPLAY_MONITOR_KEY = "pc-kontrol-virtual-display-monitor";
 const SCREEN_PROFILE_KEY = "pc-kontrol-screen-profile";
 const SCREEN_CURSOR_KEY = "pc-kontrol-screen-cursor";
 const DEFAULT_SENSITIVITY = 2.0;
@@ -71,6 +73,8 @@ const keyboardInput = document.querySelector("#keyboard-input");
 const windowToolbar = document.querySelector("#window-toolbar");
 const screenMonitorSelect = document.querySelector("#screen-monitor-select");
 const screenMonitorRefresh = document.querySelector("#screen-monitor-refresh");
+const virtualDisplayToggle = document.querySelector("#virtual-display-toggle");
+const virtualDisplayLabel = document.querySelector("#virtual-display-label");
 const screenProfileSelect = document.querySelector("#screen-profile-select");
 const screenQualityToggle = document.querySelector("#screen-quality-toggle");
 const screenQualityLabel = document.querySelector("#screen-quality-label");
@@ -151,6 +155,10 @@ const state = {
   screenReady: false,
   screenControlEnabled: false,
   screenMonitors: [],
+  virtualDisplayStatus: null,
+  virtualDisplayBusy: false,
+  virtualDisplayPollTimer: null,
+  virtualDisplayMonitorId: null,
   selectedMonitorId: null,
   screenObjectUrl: null,
   screenFrameWidth: 0,
@@ -182,7 +190,38 @@ const state = {
 };
 
 function isNativeApp() {
-  return Boolean(window.Capacitor?.isNativePlatform?.() || window.PcDeckBridge?.isNative);
+  return Boolean(window.Capacitor?.isNativePlatform?.());
+}
+
+function suggestedDeviceName() {
+  const userAgent = navigator.userAgent || "";
+  const browser = /Edg\//.test(userAgent) ? "Edge"
+    : /Firefox\//.test(userAgent) ? "Firefox"
+      : /Chrome\//.test(userAgent) ? "Chrome"
+        : /Safari\//.test(userAgent) ? "Safari" : "Web";
+  const model = navigator.userAgentData?.model?.trim();
+  if (/Android/i.test(userAgent)) {
+    const userAgentModel = userAgent.match(/Android [^;]+;\s*([^;)]+)/i)?.[1]?.trim();
+    const deviceModel = model || (userAgentModel && userAgentModel !== "K" && !/wv/i.test(userAgentModel)
+      ? userAgentModel : "");
+    return deviceModel ? `${deviceModel} · ${browser}` : `Android · ${browser}`;
+  }
+  if (/iPhone/i.test(userAgent)) return `iPhone · ${browser}`;
+  if (/iPad/i.test(userAgent)) return `iPad · ${browser}`;
+  if (/Windows/i.test(userAgent)) return `Windows · ${browser}`;
+  if (/Macintosh|Mac OS X/i.test(userAgent)) return `Mac · ${browser}`;
+  return `Web · ${browser}`;
+}
+
+function getDeviceName() {
+  const fallback = suggestedDeviceName();
+  try {
+    const savedName = localStorage.getItem(DEVICE_NAME_KEY);
+    const normalized = savedName?.replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 48);
+    if (normalized) return normalized;
+    localStorage.setItem(DEVICE_NAME_KEY, fallback);
+  } catch {}
+  return fallback;
 }
 
 function tokenStorageKey(baseUrl = state.pcBaseUrl) {
@@ -210,7 +249,9 @@ function apiUrl(path) {
 function webSocketUrl(path) {
   const base = new URL(state.pcBaseUrl || window.location.origin);
   const scheme = base.protocol === "https:" ? "wss:" : "ws:";
-  return `${scheme}//${base.host}${path}`;
+  const address = new URL(`${scheme}//${base.host}${path}`);
+  address.searchParams.set("device_name", getDeviceName());
+  return address.toString();
 }
 
 function normalizePcAddress(address) {
@@ -469,6 +510,7 @@ async function connectToPc(address, name = "", mode = state.connectionMode) {
   restoreScreenProfileForMode();
   try {
     state.pcBaseUrl = normalizePcAddress(address);
+    state.virtualDisplayMonitorId = null;
   } catch (error) {
     if (state.connectionMode === "remote") remotePcStatus.textContent = error.message;
     else if (state.nativeMode && !pcPicker.hidden) pcPickerStatus.textContent = error.message;
@@ -562,6 +604,43 @@ function readScreenPreference(key) {
 
 function writeScreenPreference(key, value) {
   try { localStorage.setItem(key, value); } catch {}
+}
+
+function virtualDisplayMonitorStorageKey() {
+  try {
+    const origin = new URL(state.pcBaseUrl || window.location.origin).origin;
+    return `${VIRTUAL_DISPLAY_MONITOR_KEY}:${origin}`;
+  } catch {
+    return VIRTUAL_DISPLAY_MONITOR_KEY;
+  }
+}
+
+function getVirtualDisplayMonitorId() {
+  if (Number.isInteger(state.virtualDisplayMonitorId)) return state.virtualDisplayMonitorId;
+  const saved = Number(readScreenPreference(virtualDisplayMonitorStorageKey()));
+  if (!Number.isInteger(saved) || saved < 1) return null;
+  state.virtualDisplayMonitorId = saved;
+  return saved;
+}
+
+function saveVirtualDisplayMonitorId(monitorId) {
+  state.virtualDisplayMonitorId = Number.isInteger(monitorId) && monitorId > 0 ? monitorId : null;
+  if (state.virtualDisplayMonitorId === null) {
+    try { localStorage.removeItem(virtualDisplayMonitorStorageKey()); } catch {}
+  } else {
+    writeScreenPreference(virtualDisplayMonitorStorageKey(), String(state.virtualDisplayMonitorId));
+  }
+}
+
+function isVirtualDisplayMonitorSelected() {
+  if (!Number.isInteger(state.selectedMonitorId)) return false;
+  if (getVirtualDisplayMonitorId() === state.selectedMonitorId) return true;
+  if (!state.virtualDisplayStatus?.target?.is_virtual) return false;
+  const rightmost = state.screenMonitors.reduce((furthest, monitor) => {
+    if (!furthest || monitor.left + monitor.width > furthest.left + furthest.width) return monitor;
+    return furthest;
+  }, null);
+  return Boolean(rightmost && !rightmost.is_primary && rightmost.id === state.selectedMonitorId);
 }
 
 function setScreenCursorEnabled(enabled, persist = false) {
@@ -762,6 +841,67 @@ function setScreenStatus(message) {
   screenStatus.textContent = message;
 }
 
+function renderVirtualDisplayStatus(status) {
+  state.virtualDisplayStatus = status;
+  const target = status?.target;
+  const active = Boolean(status?.active);
+  virtualDisplayLabel.textContent = !status?.supported
+    ? "3. Ekran · Windows gerekli"
+    : !target
+      ? "3. Ekran · Hedef seçilmedi"
+      : active ? "3. Ekranı Kapat" : "3. Ekranı Aç";
+  virtualDisplayToggle.setAttribute("aria-pressed", String(active));
+  virtualDisplayToggle.setAttribute(
+    "aria-label",
+    target
+      ? `${target.name}: sanal ekran ${active ? "açık" : "kapalı"}. Durumu değiştirmek için dokunun.`
+      : "Sanal ekran hedefi tepsi menüsünden seçilmelidir.",
+  );
+  virtualDisplayToggle.title = target
+    ? `${target.name} · ${status.auto_manage_virtual_display ? "Otomatik yönetim açık" : "Otomatik yönetim kapalı"}`
+    : "Hedefi tepsi menüsündeki 3. Sanal Ekran bölümünden seçin";
+  virtualDisplayToggle.classList.toggle("is-on", active);
+  virtualDisplayToggle.disabled = !status?.supported || !target || state.virtualDisplayBusy;
+}
+
+async function refreshVirtualDisplayStatus() {
+  try {
+    const response = await fetch(apiUrl("/api/virtual-display"), {
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    if (response.status === 401) {
+      removeDeviceToken();
+      showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
+      return false;
+    }
+    if (!response.ok) throw new Error(await readError(response, "Sanal ekran durumu alınamadı."));
+    renderVirtualDisplayStatus(await response.json());
+    return true;
+  } catch {
+    if (!state.virtualDisplayStatus) {
+      virtualDisplayLabel.textContent = "3. Ekran · Durum alınamadı";
+      virtualDisplayToggle.disabled = true;
+    }
+    return false;
+  }
+}
+
+function startVirtualDisplayStatusPolling() {
+  window.clearInterval(state.virtualDisplayPollTimer);
+  state.virtualDisplayPollTimer = window.setInterval(() => {
+    if (state.appActive && isLiveTabActive() && document.visibilityState === "visible") {
+      void refreshVirtualDisplayStatus();
+    }
+  }, 10_000);
+  void refreshVirtualDisplayStatus();
+}
+
+function stopVirtualDisplayStatusPolling() {
+  window.clearInterval(state.virtualDisplayPollTimer);
+  state.virtualDisplayPollTimer = null;
+}
+
 function setScreenControlEnabled(enabled) {
   state.screenControlEnabled = Boolean(enabled);
   const label = state.screenControlEnabled
@@ -841,21 +981,24 @@ function screenPointToRatio(clientX, clientY) {
   };
 }
 
-async function refreshScreenMonitors() {
+async function refreshScreenMonitors({ monitors: suppliedMonitors = null, preferredMonitorId = null } = {}) {
   screenMonitorSelect.disabled = true;
   setScreenStatus("Monitör listesi alınıyor…");
   try {
-    const response = await fetch(apiUrl("/api/monitors"), {
-      headers: authHeaders(),
-      cache: "no-store",
-    });
-    if (response.status === 401) {
-      removeDeviceToken();
-      showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
-      return false;
+    let monitors = suppliedMonitors;
+    if (monitors === null) {
+      const response = await fetch(apiUrl("/api/monitors"), {
+        headers: authHeaders(),
+        cache: "no-store",
+      });
+      if (response.status === 401) {
+        removeDeviceToken();
+        showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
+        return false;
+      }
+      if (!response.ok) throw new Error(await readError(response, "Monitör listesi alınamadı."));
+      monitors = await response.json();
     }
-    if (!response.ok) throw new Error(await readError(response, "Monitör listesi alınamadı."));
-    const monitors = await response.json();
     if (!Array.isArray(monitors)) throw new Error("Sunucudan geçersiz monitör listesi geldi.");
     state.screenMonitors = monitors;
     screenMonitorSelect.replaceChildren();
@@ -872,22 +1015,53 @@ async function refreshScreenMonitors() {
       option.textContent = "Monitör bulunamadı";
       screenMonitorSelect.append(option);
       setScreenStatus("Windows tarafından etkin monitör bulunamadı.");
+      await refreshVirtualDisplayStatus();
       return false;
     }
+    const preferred = monitors.find((monitor) => monitor.id === preferredMonitorId);
     const selectedExists = monitors.some((monitor) => monitor.id === state.selectedMonitorId);
-    const selected = selectedExists
+    const selected = preferred || (selectedExists
       ? monitors.find((monitor) => monitor.id === state.selectedMonitorId)
-      : monitors.find((monitor) => monitor.is_primary) || monitors[0];
+      : monitors.find((monitor) => monitor.is_primary) || monitors[0]);
     state.selectedMonitorId = selected.id;
     screenMonitorSelect.value = String(selected.id);
     writeScreenPreference(SCREEN_MONITOR_KEY, String(selected.id));
     screenMonitorSelect.disabled = false;
+    await refreshVirtualDisplayStatus();
     return true;
   } catch (error) {
     setScreenStatus(error.message || "Monitör listesi alınamadı.");
     showToast(error.message || "Monitör listesi alınamadı.", "warning");
     return false;
   }
+}
+
+async function waitForScreenReady(timeoutMs = 5000) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    if (state.screenReady) return;
+    if (!state.screenSocket && !state.screenStarting) {
+      throw new Error("Ana ekranda canlı yayın başlatılamadı; 3. ekran kapatılmadı.");
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+  }
+  throw new Error("Ana ekran yayını zamanında hazır olmadı; 3. ekran kapatılmadı.");
+}
+
+async function switchScreenMonitor(monitorId, waitUntilReady = false) {
+  const monitor = state.screenMonitors.find((item) => item.id === monitorId);
+  if (!monitor) throw new Error("Ana monitör bulunamadı; 3. ekran kapatılmadı.");
+  state.selectedMonitorId = monitor.id;
+  screenMonitorSelect.value = String(monitor.id);
+  writeScreenPreference(SCREEN_MONITOR_KEY, String(monitor.id));
+  resetScreenZoom();
+  stopScreenStream();
+  const shouldResume = state.appActive
+    && isLiveTabActive()
+    && document.visibilityState === "visible";
+  if (!shouldResume) return;
+  await startScreenStream();
+  if (waitUntilReady) await waitForScreenReady();
 }
 
 function stopScreenStream() {
@@ -2099,6 +2273,73 @@ screenMonitorRefresh.addEventListener("click", async () => {
   const loaded = await refreshScreenMonitors();
   if (loaded) void startScreenStream();
 });
+virtualDisplayToggle.addEventListener("click", async () => {
+  const status = state.virtualDisplayStatus;
+  if (!status?.supported || !status.target || state.virtualDisplayBusy) return;
+  const enabled = !status.active;
+  const shouldResumeScreen = state.appActive
+    && isLiveTabActive()
+    && document.visibilityState === "visible";
+  let primaryMonitorId = null;
+  state.virtualDisplayBusy = true;
+  renderVirtualDisplayStatus(status);
+  try {
+    if (enabled) {
+      stopScreenStream();
+    } else if (isVirtualDisplayMonitorSelected()) {
+      const primaryMonitor = state.screenMonitors.find((monitor) => monitor.is_primary);
+      if (!primaryMonitor) throw new Error("Ana monitör bulunamadı; 3. ekran kapatılmadı.");
+      primaryMonitorId = primaryMonitor.id;
+      await switchScreenMonitor(primaryMonitorId, shouldResumeScreen);
+    }
+
+    const response = await fetch(apiUrl("/api/virtual-display"), {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ enabled }),
+      cache: "no-store",
+    });
+    if (response.status === 401) {
+      removeDeviceToken();
+      showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
+      return;
+    }
+    if (!response.ok) throw new Error(await readError(response, "Sanal ekran değiştirilemedi."));
+    const result = await response.json();
+    renderVirtualDisplayStatus(result);
+    if (enabled && Number.isInteger(result.new_monitor_id)) {
+      saveVirtualDisplayMonitorId(result.new_monitor_id);
+    } else if (!enabled) {
+      saveVirtualDisplayMonitorId(null);
+    }
+    const suppliedMonitors = Array.isArray(result.monitors) ? result.monitors : null;
+    let loaded = await refreshScreenMonitors({
+      monitors: suppliedMonitors,
+      preferredMonitorId: enabled ? result.new_monitor_id : primaryMonitorId,
+    });
+    if (!loaded && suppliedMonitors) {
+      state.screenMonitors = [];
+      loaded = await refreshScreenMonitors({ preferredMonitorId: enabled ? result.new_monitor_id : primaryMonitorId });
+    }
+    if (loaded && shouldResumeScreen) void startScreenStream();
+    if (enabled && !Number.isInteger(result.new_monitor_id)) {
+      showToast("3. ekran açıldı ancak Windows yeni monitörü henüz listelemedi. Monitörleri yenilemeyi deneyin.", "warning");
+    } else {
+      showToast(result.operation_message || "Sanal ekran durumu güncellendi.", "success");
+    }
+  } catch (error) {
+    showToast(error.message || "Sanal ekran değiştirilemedi.", "warning");
+    await refreshVirtualDisplayStatus();
+    if (shouldResumeScreen && state.appActive && isLiveTabActive()
+        && (!state.screenSocket || state.screenSocket.readyState === WebSocket.CLOSED)) {
+      state.screenMonitors = [];
+      if (await refreshScreenMonitors()) void startScreenStream();
+    }
+  } finally {
+    state.virtualDisplayBusy = false;
+    if (state.virtualDisplayStatus) renderVirtualDisplayStatus(state.virtualDisplayStatus);
+  }
+});
 screenMonitorSelect.addEventListener("change", () => {
   const nextId = Number(screenMonitorSelect.value);
   if (!Number.isInteger(nextId) || nextId < 1) return;
@@ -2361,7 +2602,7 @@ pairingForm.addEventListener("submit", async (event) => {
     const response = await fetch(apiUrl("/api/pair"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, device_name: getDeviceName() }),
       cache: "no-store",
     });
     if (!response.ok) {
@@ -2466,6 +2707,7 @@ document.addEventListener("visibilitychange", () => {
     if (state.wakeLockEnabled && !state.wakeLock) void enableWakeLock(false);
     if (state.appActive && isLiveTabActive()) {
       setScreenControlEnabled(false);
+      void refreshVirtualDisplayStatus();
       void startScreenStream();
     }
   } else {
@@ -2516,6 +2758,8 @@ for (const tab of document.querySelectorAll(".nav-tab")) {
 }
 function activateTab(selectedTab) {
   const enteringLive = selectedTab.dataset.tab === "live" && !isLiveTabActive();
+  const leavingLive = isLiveTabActive() && selectedTab.dataset.tab !== "live";
+  if (leavingLive) stopVirtualDisplayStatusPolling();
   if (selectedTab.dataset.tab !== "live") {
     setLiveKeyboardOpen(false);
     stopScreenStream();
@@ -2544,6 +2788,7 @@ function activateTab(selectedTab) {
     resetScreenZoom();
     state.screenMonitors = [];
     state.selectedMonitorId = null;
+    startVirtualDisplayStatusPolling();
     if (document.visibilityState === "visible") void startScreenStream();
   }
 }
@@ -2558,7 +2803,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=19").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=21").catch(() => {});
   }
   if (state.nativeMode) {
     const localProfile = readConnectionProfile("local");

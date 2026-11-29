@@ -100,10 +100,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=19"', self.html)
-        self.assertIn('src="/app.js?v=19"', self.html)
-        self.assertIn("pc-kontrol-shell-v19", self.service_worker)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=19")', self.js)
+        self.assertIn('href="/style.css?v=21"', self.html)
+        self.assertIn('src="/app.js?v=21"', self.html)
+        self.assertIn("pc-kontrol-shell-v21", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=21")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -125,7 +125,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=19")', self.js)
+        self.assertIn('register("/sw.js?v=21")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -162,7 +162,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=19")', self.js)
+        self.assertIn('register("/sw.js?v=21")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -171,7 +171,8 @@ class FrontendContractTests(unittest.TestCase):
             if attrs.get("id")
         }
         for element_id in (
-            "screen-monitor-select", "screen-monitor-refresh", "screen-profile-select",
+            "screen-monitor-select", "screen-monitor-refresh", "virtual-display-toggle",
+            "virtual-display-label", "screen-profile-select",
             "screen-control-toggle", "screen-zoom-reset", "screen-fps", "screen-viewport",
             "screen-image", "screen-placeholder", "screen-status", "screen-fullscreen-toggle",
             "screen-fullscreen-exit", "screen-fullscreen-control-toggle", "screen-fullscreen-zoom-reset",
@@ -201,10 +202,35 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=19")', self.js)
-        self.assertIn("pc-kontrol-shell-v19", self.service_worker)
-        self.assertIn('\"/style.css?v=19\"', self.service_worker)
-        self.assertIn('\"/app.js?v=19\"', self.service_worker)
+        self.assertIn('id="virtual-display-toggle"', self.html)
+        self.assertIn('id="virtual-display-label"', self.html)
+        self.assertIn('fetch(apiUrl("/api/virtual-display")', self.js)
+        self.assertIn('JSON.stringify({ enabled })', self.js)
+        self.assertIn("function renderVirtualDisplayStatus(status)", self.js)
+        self.assertIn(".screen-virtual-display-button", self.css)
+        self.assertIn('register("/sw.js?v=21")', self.js)
+        self.assertIn("pc-kontrol-shell-v21", self.service_worker)
+        self.assertIn('"/style.css?v=21"', self.service_worker)
+        self.assertIn('"/app.js?v=21"', self.service_worker)
+
+    def test_virtual_display_open_routes_to_added_monitor_and_close_waits_for_primary(self) -> None:
+        self.assertIn('"3. Ekranı Kapat" : "3. Ekranı Aç"', self.js)
+        self.assertIn("result.new_monitor_id", self.js)
+        self.assertIn("preferredMonitorId: enabled ? result.new_monitor_id", self.js)
+        self.assertIn("async function waitForScreenReady(timeoutMs = 5000)", self.js)
+        self.assertIn("await waitForScreenReady()", self.js)
+        toggle = self.js.split('virtualDisplayToggle.addEventListener("click", async () => {', 1)[1]
+        toggle = toggle.split('\nscreenMonitorSelect.addEventListener("change"', 1)[0]
+        self.assertLess(toggle.index("await switchScreenMonitor(primaryMonitorId, shouldResumeScreen)"),
+                        toggle.index('fetch(apiUrl("/api/virtual-display")'))
+        self.assertIn("VIRTUAL_MONITOR_ENUMERATION_TIMEOUT = 3.0", (ROOT / "backend" / "main.py").read_text(encoding="utf-8"))
+        self.assertIn("VIRTUAL_MONITOR_POLL_INTERVAL = 0.25", (ROOT / "backend" / "main.py").read_text(encoding="utf-8"))
+
+    def test_device_name_is_sent_during_pairing_and_websocket_connects(self) -> None:
+        self.assertIn('const DEVICE_NAME_KEY = "pc-kontrol-device-name"', self.js)
+        self.assertIn("function getDeviceName()", self.js)
+        self.assertIn('JSON.stringify({ code, device_name: getDeviceName() })', self.js)
+        self.assertIn('address.searchParams.set("device_name", getDeviceName())', self.js)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
         for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30", "local", "remote"):
@@ -233,7 +259,7 @@ class FrontendContractTests(unittest.TestCase):
         recovery = self.js.split(
             "async function recoverFromUnavailableMonitor(socket, generation) {", 1
         )[1].split("function updateRenderedFps()", 1)[0]
-        refresh = self.js.split("async function refreshScreenMonitors() {", 1)[1].split(
+        refresh = self.js.split("async function refreshScreenMonitors(", 1)[1].split(
             "function stopScreenStream()", 1
         )[0]
         self.assertIn("screenConnectionIsCurrent(socket, generation)", recovery)

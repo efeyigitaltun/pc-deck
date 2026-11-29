@@ -5,15 +5,18 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from starlette.websockets import WebSocketDisconnect
 
 from backend import main
 from backend.auth import PairingAuth
+from backend.device_registry import ActiveDeviceRegistry
 from backend.screen_stream import MonitorUnavailableError, ScreenStreamError
+from backend.virtual_display import DisplayOperationResult
 
 
 class FakeScreenCapture:
@@ -30,8 +33,11 @@ class FakeScreenCapture:
             "top": 0,
             "is_primary": False,
         }
+        self.monitor_snapshots: list[list[dict[str, object]]] = []
 
     def list_monitors(self):
+        if self.monitor_snapshots:
+            return self.monitor_snapshots.pop(0)
         return [self.monitor]
 
     def get_monitor(self, monitor_id):
@@ -134,6 +140,107 @@ class ScreenApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 401)
         self.assertEqual(await main.list_monitors(f"Bearer {self.token}"), [self.capture.monitor])
 
+    async def test_virtual_display_status_and_toggle_endpoints_require_auth(self) -> None:
+        status = {
+            "supported": True,
+            "auto_manage_virtual_display": False,
+            "virtual_display_target_id": "virtual",
+            "target": {"target_id": "virtual", "is_active": False},
+            "active": False,
+            "manual_override": False,
+            "connected_clients": 0,
+        }
+        with patch.object(main.virtual_display_manager, "status", return_value=status):
+            self.assertEqual(await main.get_virtual_display_status(f"Bearer {self.token}"), status)
+        with self.assertRaises(HTTPException) as error:
+            await main.get_virtual_display_status("Bearer invalid")
+        self.assertEqual(error.exception.status_code, 401)
+
+        with (
+            patch.object(
+                main.virtual_display_manager,
+                "set_selected_enabled",
+                return_value=DisplayOperationResult(True, "opened", False),
+            ),
+            patch.object(main.virtual_display_manager, "status", return_value=status),
+        ):
+            response = await main.set_virtual_display_state(
+                main.VirtualDisplayToggleRequest(enabled=True),
+                f"Bearer {self.token}",
+            )
+        self.assertEqual(response["operation_message"], "opened")
+        self.assertEqual(response["monitors"], [self.capture.monitor])
+        self.assertIsNone(response["new_monitor_id"])
+        with self.assertRaises(HTTPException) as error:
+            await main.set_virtual_display_state(
+                main.VirtualDisplayToggleRequest(enabled=True), "Bearer invalid",
+            )
+        self.assertEqual(error.exception.status_code, 401)
+
+    async def test_enable_waits_for_new_monitor_and_returns_its_id(self) -> None:
+        primary = {**self.capture.monitor, "id": 1, "left": 0, "is_primary": True}
+        secondary = {**self.capture.monitor, "id": 2, "left": 1920, "is_primary": False}
+        virtual = {**self.capture.monitor, "id": 3, "left": 3840, "is_primary": False}
+        self.capture.monitor_snapshots = [
+            [primary, secondary],
+            [primary, secondary],
+            [primary, secondary, virtual],
+        ]
+        status = {
+            "supported": True,
+            "auto_manage_virtual_display": False,
+            "virtual_display_target_id": "virtual",
+            "target": {"target_id": "virtual", "is_active": True, "is_virtual": True},
+            "active": True,
+            "manual_override": False,
+            "connected_clients": 0,
+        }
+        sleep = AsyncMock()
+        with (
+            patch.object(
+                main.virtual_display_manager,
+                "set_selected_enabled",
+                return_value=DisplayOperationResult(True, "opened", True),
+            ),
+            patch.object(main.virtual_display_manager, "status", return_value=status),
+            patch.object(main.asyncio, "sleep", sleep),
+        ):
+            response = await main.set_virtual_display_state(
+                main.VirtualDisplayToggleRequest(enabled=True),
+                f"Bearer {self.token}",
+            )
+
+        self.assertEqual(response["monitors"], [primary, secondary, virtual])
+        self.assertEqual(response["new_monitor_id"], 3)
+        sleep.assert_awaited_once_with(0.25)
+
+    async def test_control_and_screen_sockets_are_registered_as_one_device(self) -> None:
+        registry = ActiveDeviceRegistry()
+        control = SimpleNamespace(
+            query_params={"device_name": "Redmi Note 9"},
+            client=SimpleNamespace(host="192.168.1.42"),
+        )
+        screen = SimpleNamespace(
+            query_params={"device_name": "Redmi Note 9"},
+            client=SimpleNamespace(host="192.168.1.42"),
+        )
+        with patch.object(main, "active_device_registry", registry):
+            main.register_device_connection(control, self.token)
+            main.register_device_connection(screen, self.token)
+            self.assertEqual(len(registry.snapshot()), 1)
+            self.assertEqual(registry.snapshot()[0].name, "Redmi Note 9")
+            registry.disconnect(control)
+            self.assertEqual(len(registry.snapshot()), 1)
+            registry.disconnect(screen)
+            self.assertEqual(registry.snapshot(), [])
+
+    async def test_monitor_endpoint_prepares_auto_target_before_listing(self) -> None:
+        result = DisplayOperationResult(True, "opened", True)
+        with patch.object(main.virtual_display_manager, "prepare_for_screen", return_value=result) as prepare:
+            monitors = await main.list_monitors(f"Bearer {self.token}")
+        prepare.assert_called_once_with()
+        self.assertEqual(monitors, [self.capture.monitor])
+
     async def test_screen_start_defaults_cursor_on_and_accepts_explicit_off(self) -> None:
         self.assertEqual(
             main.parse_screen_start({"type": "start", "monitor_id": 1, "profile": "balanced"}),
@@ -177,6 +284,19 @@ class ScreenApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ready["fps"], 15)
         self.assertEqual(ready["jpeg_quality"], 55)
         self.assertEqual(self.capture.capture_calls[0], (1, "remote", True))
+
+    async def test_screen_socket_tracks_virtual_display_lifecycle(self) -> None:
+        socket = FakeScreenWebSocket(
+            f"pc-screen.v1, auth.{self.token}",
+            {"type": "start", "monitor_id": 1, "profile": "balanced"},
+        )
+        with (
+            patch.object(main.virtual_display_manager, "connect_client", return_value=None) as connected,
+            patch.object(main.virtual_display_manager, "disconnect_client") as disconnected,
+        ):
+            await main.screen_socket(socket)
+        connected.assert_called_once_with(socket)
+        disconnected.assert_called_once_with(socket)
 
     async def test_screen_socket_requires_protocol_and_valid_token_before_accept(self) -> None:
         missing_protocol = FakeScreenWebSocket(f"auth.{self.token}")

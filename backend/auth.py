@@ -129,6 +129,16 @@ class PairingAuth:
             self._failed_attempts.pop(client_key, None)
             return token
 
+    def regenerate_pairing_code(self) -> str:
+        """Replace the pending pairing code without changing existing tokens."""
+        with self._lock:
+            previous = self._pairing_code
+            while True:
+                code = f"{secrets.randbelow(1_000_000):06d}"
+                if code != previous:
+                    self._pairing_code = code
+                    return code
+
     def is_valid(self, token: str | None) -> bool:
         if not isinstance(token, str) or not token:
             return False
@@ -165,3 +175,8 @@ class PairingAuth:
 
 
 auth_manager = PairingAuth()
+
+
+def regenerate_pairing_code() -> str:
+    """Generate a new six-digit pairing code for the current server session."""
+    return auth_manager.regenerate_pairing_code()

@@ -150,10 +150,14 @@ button:disabled { opacity: .54; cursor: wait; }
 
 .live-panel { position: relative; display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; gap: 9px; }
 .screen-toolbar { display: grid; flex: 0 0 auto; gap: 7px; }
-.screen-selectors { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 38px minmax(0, 1fr); gap: 7px; }
+.screen-selectors { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 38px auto minmax(0, 1fr); gap: 7px; }
 .screen-selectors select { width: 100%; min-width: 0; min-height: 40px; padding: 0 9px; border: 1px solid var(--border); border-radius: 12px; color: #e5e8f0; background: #1a1c21; font-size: 11px; }
 .screen-icon-button { display: grid; width: 38px; min-height: 40px; place-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 12px; color: #c4caff; background: #1a1c21; cursor: pointer; }
 .screen-icon-button svg { width: 19px; height: 19px; }
+.screen-virtual-display-button { display: inline-flex; min-width: 92px; min-height: 44px; align-items: center; justify-content: center; padding: 0 9px; border: 1px solid rgba(137,152,255,.42); border-radius: 12px; color: #e0e3ff; background: rgba(111,125,225,.16); font-size: 10px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.screen-virtual-display-button.is-on { border-color: rgba(91,224,187,.38); color: #caffef; background: rgba(37,126,104,.18); }
+.screen-virtual-display-button:disabled { opacity: .58; cursor: not-allowed; }
+.screen-virtual-display-button:active:not(:disabled) { transform: scale(.96); }
 .screen-tools { display: grid; min-width: 0; gap: 6px; }
 .screen-primary-tools, .screen-secondary-tools { display: flex; min-width: 0; align-items: center; gap: 7px; }
 .screen-secondary-tools { justify-content: flex-end; }
@@ -429,7 +433,7 @@ button:disabled { opacity: .54; cursor: wait; }
 @media (orientation: landscape) and (min-width: 560px) {
   .deck-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .screen-toolbar { grid-template-columns: minmax(220px, 1fr) auto; align-items: center; }
-  .screen-selectors { grid-template-columns: minmax(150px, 1fr) 38px minmax(150px, 1fr); }
+  .screen-selectors { grid-template-columns: minmax(150px, 1fr) 38px auto minmax(150px, 1fr); }
   .screen-viewport { min-height: 150px; }
   .app-header { min-height: 58px; padding-right: 22px; padding-left: 22px; }
   .main-content { max-width: 1050px; padding: 10px 20px calc(var(--nav-height) + 8px + var(--safe-bottom)); }
@@ -451,6 +455,9 @@ button:disabled { opacity: .54; cursor: wait; }
   .deck-tools { gap: 5px; }
   .deck-status { max-width: 70px; }
   .icon-button { width: 35px; height: 35px; flex-basis: 35px; }
+  .screen-selectors { grid-template-columns: minmax(0, 1fr) 38px; }
+  .screen-virtual-display-button { width: 100%; }
+  .screen-selectors select { min-height: 44px; }
   .touchpad-topbar { gap: 8px; padding-right: 9px; padding-left: 9px; }
   .touchpad-gesture-hint { font-size: 9px; }
   .touch-click-button { min-height: 58px; }

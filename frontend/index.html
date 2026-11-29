@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=19">
+    <link rel="stylesheet" href="/style.css?v=21">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -180,6 +180,7 @@
               <label class="sr-only" for="screen-monitor-select">Monitör seç</label>
               <select id="screen-monitor-select" aria-label="Monitör seç" disabled><option value="">Monitörler yükleniyor…</option></select>
               <button id="screen-monitor-refresh" class="screen-icon-button" type="button" aria-label="Monitör listesini yenile" title="Monitörleri yenile"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 9a7 7 0 0112-2L20 12M4 12l2.5 5a7 7 0 0012-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+              <button id="virtual-display-toggle" class="screen-virtual-display-button" type="button" disabled aria-pressed="false" aria-label="3. Sanal ekran durumu alınıyor" title="3. Sanal ekranı aç veya kapat"><span id="virtual-display-label">3. Ekran · Durum alınıyor…</span></button>
               <label class="sr-only" for="screen-profile-select">Yayın kalitesi</label>
               <select id="screen-profile-select" aria-label="Yayın kalitesi"><option value="local" selected>Yerel · 1080p / 30 FPS</option><option value="remote">Uzak · 720p / 15 FPS (Düşük Veri)</option><option value="smooth">Akıcı · 720p / 30 FPS</option><option value="balanced">Dengeli · 720p / 15 FPS</option><option value="text">Net metin · 1080p / 15 FPS</option><option value="ultra_1080p30">1080p / 30 FPS (Yüksek)</option><option value="saver">Tasarruf · 540p / 10 FPS</option></select>
             </div>
@@ -281,6 +282,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=19" defer></script>
+    <script src="/app.js?v=21" defer></script>
   </body>
 </html>

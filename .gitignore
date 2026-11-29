@@ -26,6 +26,8 @@ paired_devices.json
 **/paired_devices.json
 timer_state.json
 **/timer_state.json
+virtual_display_settings.json
+**/virtual_display_settings.json
 *.token
 token.json
 tokens.json

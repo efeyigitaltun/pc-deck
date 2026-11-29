@@ -3,9 +3,10 @@ from __future__ import annotations
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from backend import tray_app
+from backend.device_registry import ConnectedDevice
 
 
 class TrayAppLoggingTests(unittest.TestCase):
@@ -28,6 +29,21 @@ class TrayAppLoggingTests(unittest.TestCase):
             self.assertIsNone(service_url())
             self.assertEqual(status_text(), "Uzak Ağ (Tailscale): Bağlı değil")
 
+    def test_tray_menu_renews_pairing_code_and_copies_it(self) -> None:
+        with patch.object(tray_app, "list_display_targets", return_value=[]):
+            menu = tray_app._build_menu("http://192.168.1.40:8000", SimpleNamespace(should_exit=False))
+        renew_item = next(item for item in menu.items if item.text == "Kodu Yenile")
+        icon = SimpleNamespace(update_menu=Mock(), notify=Mock())
+        with (
+            patch.object(tray_app, "regenerate_pairing_code", return_value="123456") as regenerate,
+            patch.object(tray_app, "copy_to_windows_clipboard") as copy_code,
+        ):
+            renew_item._action(icon, renew_item)
+        regenerate.assert_called_once_with()
+        copy_code.assert_called_once_with("123456")
+        icon.update_menu.assert_called_once_with()
+        icon.notify.assert_called_once_with("Yeni eşleştirme kodu panoya kopyalandı.", "PC Kontrol Merkezi")
+
     def test_tray_menu_shows_tailscale_status_and_copy_action(self) -> None:
         with patch.object(tray_app, "get_tailscale_ip", return_value="100.100.10.8"):
             menu = tray_app._build_menu("http://192.168.1.40:8000", SimpleNamespace(should_exit=False))
@@ -35,6 +51,74 @@ class TrayAppLoggingTests(unittest.TestCase):
 
         self.assertIn("Uzak Ağ (Tailscale): http://100.100.10.8:8000", labels)
         self.assertIn("Tailscale Adresini Kopyala", labels)
+
+    def test_tray_menu_lists_connected_device_names_and_addresses(self) -> None:
+        with (
+            patch.object(
+                tray_app.active_device_registry,
+                "snapshot",
+                return_value=[ConnectedDevice("Redmi Note 9", "192.168.1.42")],
+            ),
+            patch.object(tray_app, "list_display_targets", return_value=[]),
+        ):
+            menu = tray_app._build_menu("http://192.168.1.40:8000", SimpleNamespace(should_exit=False))
+            devices_item = next(item for item in menu.items if item.text == "Bağlı Cihazlar (1)")
+            device_items = devices_item.submenu.items
+        self.assertEqual(device_items[0].text, "Redmi Note 9 (192.168.1.42)")
+
+    def test_device_registry_change_updates_tray_title_and_menu(self) -> None:
+        icon = SimpleNamespace(title="", update_menu=Mock())
+        with (
+            patch.object(tray_app, "_active_tray_icon", icon),
+            patch.object(
+                tray_app.active_device_registry,
+                "snapshot",
+                return_value=[ConnectedDevice("Android · Chrome", "192.168.1.42")],
+            ),
+        ):
+            tray_app._refresh_device_tray()
+        self.assertEqual(icon.title, "PC Kontrol Merkezi · 1 bağlı cihaz")
+        icon.update_menu.assert_called_once_with()
+
+    def test_tray_menu_has_virtual_display_submenu(self) -> None:
+        target = tray_app.DisplayTarget(
+            target_id="virtual-target",
+            name="Virtual Display",
+            adapter_name="Virtual Adapter",
+            device_path="",
+            is_active=False,
+            is_available=True,
+            is_primary=False,
+            is_virtual=True,
+        )
+        with (
+            patch.object(tray_app, "list_display_targets", return_value=[target]),
+            patch.object(tray_app.virtual_display_manager, "settings", return_value={
+                "auto_manage_virtual_display": False,
+                "virtual_display_target_id": target.target_id,
+            }),
+        ):
+            menu = tray_app._build_menu("http://192.168.1.40:8000", SimpleNamespace(should_exit=False))
+
+        virtual_item = next(item for item in menu.items if item.text == "3. Sanal Ekran")
+        labels = [item.text for item in virtual_item.submenu.items]
+        self.assertIn("Otomatik Aç/Kapa", labels)
+        self.assertIn("Sanal Ekranı Şimdi Aç / Kapat", labels)
+        self.assertIn("Hedef sanal ekran", labels)
+        target_menu = next(item for item in virtual_item.submenu.items if item.text == "Hedef sanal ekran")
+        self.assertTrue(any(item.text.startswith("Virtual Display") for item in target_menu.submenu.items))
+
+    def test_tray_exit_immediately_shuts_down_virtual_display(self) -> None:
+        server = SimpleNamespace(should_exit=False)
+        with patch.object(tray_app, "list_display_targets", return_value=[]):
+            menu = tray_app._build_menu("http://192.168.1.40:8000", server)
+        exit_item = next(item for item in menu.items if item.text == "Çıkış")
+        icon = SimpleNamespace(stop=Mock())
+        with patch.object(tray_app.virtual_display_manager, "shutdown") as shutdown:
+            exit_item._action(icon, exit_item)
+        shutdown.assert_called_once_with()
+        self.assertTrue(server.should_exit)
+        icon.stop.assert_called_once_with()
 
     def test_uvicorn_config_binds_all_interfaces(self) -> None:
         config = tray_app.create_uvicorn_config()

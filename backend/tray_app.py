@@ -16,13 +16,20 @@ import pystray
 import uvicorn
 from PIL import Image, ImageDraw
 
-from backend.auth import auth_manager
+from backend.auth import auth_manager, regenerate_pairing_code
 from backend.discovery import get_local_ipv4, get_tailscale_ip
-from backend.main import app
+from backend.main import (
+    active_device_registry,
+    app,
+    shutdown_virtual_display,
+    virtual_display_manager,
+)
+from backend.virtual_display import DisplayTarget, list_display_targets
 
 HOST = "0.0.0.0"
 PORT = 8000
 logger = logging.getLogger(__name__)
+_active_tray_icon: pystray.Icon | None = None
 
 
 def configure_standard_streams() -> None:
@@ -127,6 +134,132 @@ def copy_to_windows_clipboard(text: str) -> None:
             kernel32.GlobalFree(memory)
 
 
+def _virtual_display_auto_checked(_: Any) -> bool:
+    try:
+        return virtual_display_manager.settings()["auto_manage_virtual_display"]
+    except Exception:
+        logger.exception("Sanal ekran otomatik yönetim ayarı okunamadı")
+        return False
+
+
+def _virtual_display_is_active(_: Any | None = None) -> bool:
+    try:
+        return bool(virtual_display_manager.status()["active"])
+    except Exception:
+        logger.exception("Sanal ekran durumu okunamadı")
+        return False
+
+
+def _virtual_display_has_target(_: Any | None = None) -> bool:
+    try:
+        return bool(virtual_display_manager.settings()["virtual_display_target_id"])
+    except Exception:
+        logger.exception("Sanal ekran hedef kimliği okunamadı")
+        return False
+
+
+def _virtual_display_target_checked(target_id: str):
+    def checked(_: Any) -> bool:
+        try:
+            return virtual_display_manager.settings()["virtual_display_target_id"] == target_id
+        except Exception:
+            logger.exception("Sanal ekran hedefi okunamadı")
+            return False
+    return checked
+
+
+def _virtual_display_target_item(target: DisplayTarget) -> pystray.MenuItem:
+    label = target.name
+    if target.adapter_name:
+        label = f"{label} · {target.adapter_name}"
+
+    def select_target(icon: pystray.Icon, _: pystray.MenuItem) -> None:
+        try:
+            virtual_display_manager.update_settings(virtual_display_target_id=target.target_id)
+        except Exception as exc:
+            logger.exception("Sanal ekran hedefi kaydedilemedi")
+            icon.notify(str(exc), "PC Kontrol Merkezi")
+            return
+        icon.notify(f"Sanal ekran hedefi seçildi: {target.name}", "PC Kontrol Merkezi")
+
+    return pystray.MenuItem(
+        label,
+        select_target,
+        checked=_virtual_display_target_checked(target.target_id),
+        radio=True,
+    )
+
+
+def _build_virtual_display_menu() -> pystray.Menu:
+    try:
+        settings = virtual_display_manager.settings()
+        targets = list_display_targets()
+        selected_id = settings["virtual_display_target_id"]
+        candidates = [target for target in targets if target.is_virtual or target.target_id == selected_id]
+    except Exception:
+        logger.exception("Sanal ekran menüsü hazırlanamadı")
+        candidates = []
+
+    def toggle_auto_manage(icon: pystray.Icon, _: pystray.MenuItem) -> None:
+        try:
+            current = virtual_display_manager.settings()["auto_manage_virtual_display"]
+            virtual_display_manager.update_settings(auto_manage_virtual_display=not current)
+        except Exception:
+            logger.exception("Sanal ekran otomatik yönetimi değiştirilemedi")
+            icon.notify("Sanal ekran ayarı kaydedilemedi.", "PC Kontrol Merkezi")
+
+    def toggle_now(icon: pystray.Icon, _: pystray.MenuItem) -> None:
+        try:
+            result = virtual_display_manager.toggle_selected()
+        except Exception:
+            logger.exception("Sanal ekran elle değiştirilemedi")
+            icon.notify("Sanal ekran işlemi tamamlanamadı.", "PC Kontrol Merkezi")
+            return
+        icon.notify(result.message, "PC Kontrol Merkezi")
+
+    target_items: list[pystray.MenuItem] = (
+        [_virtual_display_target_item(target) for target in candidates]
+        if candidates
+        else [pystray.MenuItem("Sanal ekran bulunamadı", None, enabled=False)]
+    )
+    return pystray.Menu(
+        pystray.MenuItem(
+            "Otomatik Aç/Kapa",
+            toggle_auto_manage,
+            checked=_virtual_display_auto_checked,
+        ),
+        pystray.MenuItem(
+            "Sanal Ekranı Şimdi Aç / Kapat",
+            toggle_now,
+            checked=_virtual_display_is_active,
+            enabled=_virtual_display_has_target,
+        ),
+        pystray.MenuItem("Hedef sanal ekran", pystray.Menu(*target_items)),
+    )
+
+
+def _connected_device_menu_items() -> list[pystray.MenuItem]:
+    devices = active_device_registry.snapshot()
+    if not devices:
+        return [pystray.MenuItem("Bağlı cihaz yok", None, enabled=False)]
+    return [
+        pystray.MenuItem(f"{device.name} ({device.address})", None, enabled=False)
+        for device in devices
+    ]
+
+
+def _refresh_device_tray() -> None:
+    icon = _active_tray_icon
+    if icon is None:
+        return
+    device_count = len(active_device_registry.snapshot())
+    icon.title = f"PC Kontrol Merkezi · {device_count} bağlı cihaz"
+    try:
+        icon.update_menu()
+    except Exception:
+        logger.exception("Bağlı cihaz değişikliği tepsi menüsüne uygulanamadı")
+
+
 def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
     def status_text(_: Any) -> str:
         code = auth_manager.pairing_code or "kullanıldı"
@@ -148,6 +281,17 @@ def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
             return
         icon.notify("Tailscale adresi panoya kopyalandı.", "PC Kontrol Merkezi")
 
+    def renew_pairing_code(icon: pystray.Icon, _: pystray.MenuItem) -> None:
+        code = regenerate_pairing_code()
+        try:
+            copy_to_windows_clipboard(code)
+        except OSError:
+            logger.exception("Yeni eşleştirme kodu panoya kopyalanamadı")
+            icon.notify(f"Yeni eşleştirme kodu: {code}", "PC Kontrol Merkezi")
+        else:
+            icon.notify("Yeni eşleştirme kodu panoya kopyalandı.", "PC Kontrol Merkezi")
+        icon.update_menu()
+
     def copy_pairing_code(icon: pystray.Icon, _: pystray.MenuItem) -> None:
         code = auth_manager.pairing_code
         if code is None:
@@ -162,12 +306,23 @@ def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
         icon.notify("Eşleştirme kodu panoya kopyalandı.", "PC Kontrol Merkezi")
 
     def exit_application(icon: pystray.Icon, _: pystray.MenuItem) -> None:
-        server.should_exit = True
-        icon.stop()
+        try:
+            shutdown_virtual_display()
+        except Exception:
+            logger.exception("Sanal ekran uygulama çıkışında kapatılamadı")
+        finally:
+            server.should_exit = True
+            icon.stop()
 
     return pystray.Menu(
         pystray.MenuItem(status_text, lambda *_: None, enabled=False),
+        pystray.MenuItem("Kodu Yenile", renew_pairing_code),
         pystray.MenuItem(tailscale_status_text, lambda *_: None, enabled=False),
+        pystray.MenuItem(
+            lambda _: f"Bağlı Cihazlar ({len(active_device_registry.snapshot())})",
+            pystray.Menu(lambda: _connected_device_menu_items()),
+        ),
+        pystray.MenuItem("3. Sanal Ekran", _build_virtual_display_menu()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Tarayıcıda Aç", open_browser),
         pystray.MenuItem(
@@ -211,9 +366,19 @@ def run_tray_app() -> None:
         "PC Kontrol Merkezi",
         menu=_build_menu(url, server),
     )
+    global _active_tray_icon
+    _active_tray_icon = icon
+    active_device_registry.set_change_callback(_refresh_device_tray)
+    _refresh_device_tray()
     try:
         icon.run()
     finally:
+        active_device_registry.set_change_callback(None)
+        _active_tray_icon = None
+        try:
+            shutdown_virtual_display()
+        except Exception:
+            logger.exception("Sanal ekran uygulama kapanırken kapatılamadı")
         server.should_exit = True
         server_thread.join(timeout=15.0)
         if server_thread.is_alive():

@@ -93,6 +93,9 @@ const screenPanel = document.querySelector("#panel-live");
 const screenFullscreenToggle = document.querySelector("#screen-fullscreen-toggle");
 const screenFullscreenExit = document.querySelector("#screen-fullscreen-exit");
 const screenFullscreenControlToggle = document.querySelector("#screen-fullscreen-control-toggle");
+const screenFullscreenControlPanel = document.querySelector("#screen-fullscreen-control-panel");
+const screenFullscreenControlsToggle = document.querySelector("#screen-fullscreen-controls-toggle");
+const screenFullscreenControls = document.querySelector(".screen-fullscreen-controls");
 const screenFullscreenZoomReset = document.querySelector("#screen-fullscreen-zoom-reset");
 const screenKeyboardToggle = document.querySelector("#screen-keyboard-toggle");
 const screenFullscreenKeyboardToggle = document.querySelector("#screen-fullscreen-keyboard-toggle");
@@ -176,6 +179,7 @@ const state = {
   screenFrameCount: 0,
   screenFpsWindowStart: 0,
   screenFullscreenActive: false,
+  screenFullscreenControlsOpen: false,
   liveKeyboardOpen: false,
   deckFullscreenActive: false,
   landscapeFullscreenTarget: null,
@@ -726,11 +730,26 @@ function unlockScreenOrientation() {
   try { window.screen?.orientation?.unlock?.(); } catch {}
 }
 
+function setScreenFullscreenControlsOpen(open) {
+  const isOpen = Boolean(open && state.screenFullscreenActive);
+  state.screenFullscreenControlsOpen = isOpen;
+  screenPanel.classList.toggle("has-screen-controls-open", isOpen);
+  screenFullscreenControlPanel.setAttribute("aria-hidden", String(!isOpen));
+  screenFullscreenControlPanel.inert = !isOpen;
+  screenFullscreenControlsToggle.setAttribute("aria-expanded", String(isOpen));
+  screenFullscreenControlsToggle.setAttribute(
+    "aria-label",
+    isOpen ? "Canlı ekran kısayollarını gizle" : "Canlı ekran kısayollarını göster",
+  );
+  screenFullscreenControlsToggle.title = isOpen ? "Kısayolları gizle" : "Kısayolları göster";
+}
+
 function setLandscapeFullscreenActive(active) {
   const mode = state.landscapeFullscreenMode;
   const isActive = Boolean(active && mode);
   state.screenFullscreenActive = isActive && mode === "screen";
   state.deckFullscreenActive = isActive && mode === "deck";
+  setScreenFullscreenControlsOpen(false);
   screenPanel.classList.toggle("is-fullscreen", state.screenFullscreenActive);
   deckPanel.classList.toggle("is-fullscreen", state.deckFullscreenActive);
   appShell.classList.toggle("is-screen-fullscreen", state.screenFullscreenActive);
@@ -2199,6 +2218,15 @@ function toggleScreenControl() {
 }
 screenControlToggle.addEventListener("click", toggleScreenControl);
 screenFullscreenControlToggle.addEventListener("click", toggleScreenControl);
+screenFullscreenControlsToggle.addEventListener("click", () => {
+  setScreenFullscreenControlsOpen(!state.screenFullscreenControlsOpen);
+});
+screenFullscreenControls.addEventListener("pointerdown", (event) => {
+  if (event.target.closest?.("button")) event.preventDefault();
+});
+screenFullscreenControls.addEventListener("mousedown", (event) => {
+  if (event.target.closest?.("button")) event.preventDefault();
+});
 screenZoomReset.addEventListener("click", resetScreenZoom);
 screenFullscreenZoomReset.addEventListener("click", resetScreenZoom);
 screenFullscreenToggle.addEventListener("click", () => {
@@ -2261,6 +2289,7 @@ document.addEventListener("fullscreenchange", () => {
 });
 window.addEventListener("resize", refreshScreenGeometry);
 window.addEventListener("orientationchange", refreshScreenGeometry);
+window.addEventListener("pcdeckinsetschange", refreshScreenGeometry);
 window.screen?.orientation?.addEventListener?.("change", refreshScreenGeometry);
 window.visualViewport?.addEventListener?.("resize", refreshScreenGeometry);
 window.visualViewport?.addEventListener?.("scroll", refreshScreenGeometry);
@@ -2803,7 +2832,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=21").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=22").catch(() => {});
   }
   if (state.nativeMode) {
     const localProfile = readConnectionProfile("local");

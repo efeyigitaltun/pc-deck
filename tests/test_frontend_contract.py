@@ -100,10 +100,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=21"', self.html)
-        self.assertIn('src="/app.js?v=21"', self.html)
-        self.assertIn("pc-kontrol-shell-v21", self.service_worker)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=21")', self.js)
+        self.assertIn('href="/style.css?v=22"', self.html)
+        self.assertIn('src="/app.js?v=22"', self.html)
+        self.assertIn("pc-kontrol-shell-v22", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=22")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -125,7 +125,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=21")', self.js)
+        self.assertIn('register("/sw.js?v=22")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -162,7 +162,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=21")', self.js)
+        self.assertIn('register("/sw.js?v=22")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -208,10 +208,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('JSON.stringify({ enabled })', self.js)
         self.assertIn("function renderVirtualDisplayStatus(status)", self.js)
         self.assertIn(".screen-virtual-display-button", self.css)
-        self.assertIn('register("/sw.js?v=21")', self.js)
-        self.assertIn("pc-kontrol-shell-v21", self.service_worker)
-        self.assertIn('"/style.css?v=21"', self.service_worker)
-        self.assertIn('"/app.js?v=21"', self.service_worker)
+        self.assertIn('register("/sw.js?v=22")', self.js)
+        self.assertIn("pc-kontrol-shell-v22", self.service_worker)
+        self.assertIn('"/style.css?v=22"', self.service_worker)
+        self.assertIn('"/app.js?v=22"', self.service_worker)
 
     def test_virtual_display_open_routes_to_added_monitor_and_close_waits_for_primary(self) -> None:
         self.assertIn('"3. Ekranı Kapat" : "3. Ekranı Aç"', self.js)
@@ -338,6 +338,35 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("#panel-live.is-fullscreen .screen-viewport", self.css)
         self.assertIn("#panel-live.is-fullscreen .screen-fullscreen-controls", self.css)
         self.assertIn("#panel-live.is-fullscreen > #timer-pill", self.css)
+        self.assertIn('window.addEventListener("pcdeckinsetschange", refreshScreenGeometry)', self.js)
+
+    def test_live_fullscreen_shortcut_controls_are_overlay_and_focus_safe(self) -> None:
+        elements = {attrs.get("id"): attrs for _tag, attrs in self.parser.elements if attrs.get("id")}
+
+        for element_id in (
+            "screen-fullscreen-controls-toggle", "screen-fullscreen-exit",
+            "screen-fullscreen-control-toggle", "screen-fullscreen-zoom-reset",
+            "screen-fullscreen-keyboard-toggle",
+        ):
+            with self.subTest(element_id=element_id):
+                self.assertIn(element_id, elements)
+                self.assertEqual(elements[element_id].get("tabindex"), "-1")
+        self.assertIn("screen-fullscreen-control-panel", elements)
+
+        panel_state = self.js.split("function setScreenFullscreenControlsOpen(open) {", 1)[1].split("\\n}", 1)[0]
+        pointer_guard = self.js.split('screenFullscreenControls.addEventListener("pointerdown", (event) => {', 1)[1].split("\\n});", 1)[0]
+        controls_css = self.css.split("#panel-live:fullscreen .screen-fullscreen-controls,", 1)[1].split("}", 1)[0]
+        panel_css = self.css.split(".screen-fullscreen-control-panel {", 1)[1].split("}", 1)[0]
+
+        self.assertIn('aria-hidden="true" inert', self.html)
+        self.assertIn("screenFullscreenControlPanel.inert = !isOpen", panel_state)
+        self.assertIn('setScreenFullscreenControlsOpen(!state.screenFullscreenControlsOpen)', self.js)
+        self.assertIn("event.preventDefault()", pointer_guard)
+        self.assertIn("position: absolute", controls_css)
+        self.assertIn("right: var(--safe-right)", controls_css)
+        self.assertIn("transition: transform .2s ease, opacity .2s ease", panel_css)
+        self.assertIn("pointer-events: none", panel_css)
+        self.assertIn("#panel-live.has-screen-controls-open .screen-fullscreen-control-panel", self.css)
 
     def test_landscape_hardware_deck_has_fullscreen_grid_and_exit_control(self) -> None:
         ids = {
@@ -405,6 +434,35 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("setImmersiveMode: (options) => PcDeckNative.setImmersiveMode(options)", bridge)
         self.assertIn("pcdeckbackbutton", activity)
         self.assertRegex(manifest, r'android:configChanges="[^"]*orientation[^"]*screenSize[^"]*smallestScreenSize[^"]*screenLayout')
+
+    def test_android_cutout_insets_drive_universal_frontend_safe_areas(self) -> None:
+        activity_path = (
+            ROOT / "mobile" / "android" / "app" / "src" / "main" / "java"
+            / "com" / "pcdeck" / "kontrol" / "MainActivity.java"
+        )
+        activity = activity_path.read_text(encoding="utf-8")
+
+        self.assertIn('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"', self.html)
+        self.assertIn("ViewCompat.setOnApplyWindowInsetsListener(webView", activity)
+        self.assertIn("WindowInsetsCompat.Type.displayCutout()", activity)
+        self.assertIn("windowInsets.isVisible(statusBars)", activity)
+        self.assertIn("insets.top / density", activity)
+        self.assertIn("window.dispatchEvent(new Event('pcdeckinsetschange'))", activity)
+        for side in ("top", "right", "bottom", "left"):
+            with self.subTest(side=side):
+                self.assertIn(f"--native-inset-{side}: 0px", self.css)
+                self.assertIn(
+                    f"--safe-{side}: max(env(safe-area-inset-{side}, 0px), var(--native-inset-{side}, 0px))",
+                    self.css,
+                )
+        deck_grid = self.css.split("#panel-deck:fullscreen .deck-grid,", 1)[1].split("}", 1)[0]
+        deck_controls = self.css.split("#panel-deck:fullscreen .deck-fullscreen-controls,", 1)[1].split("}", 1)[0]
+        self.assertIn("padding: var(--safe-top) var(--safe-right) 0 var(--safe-left)", deck_grid)
+        self.assertIn("padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left)", deck_controls)
+        self.assertIn("#panel-live.is-fullscreen .live-keyboard", self.css)
+        self.assertIn('window.addEventListener("pcdeckinsetschange", refreshScreenGeometry)', self.js)
+        self.assertIn("screenViewport.getBoundingClientRect()", self.js)
+        self.assertIn("activeElement.getBoundingClientRect()", self.js)
 
     def test_live_screen_keyboard_is_available_in_normal_and_fullscreen_modes(self) -> None:
         ids = {

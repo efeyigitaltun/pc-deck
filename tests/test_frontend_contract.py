@@ -100,10 +100,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=22"', self.html)
-        self.assertIn('src="/app.js?v=22"', self.html)
-        self.assertIn("pc-kontrol-shell-v22", self.service_worker)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=22")', self.js)
+        self.assertIn('href="/style.css?v=23"', self.html)
+        self.assertIn('src="/app.js?v=23"', self.html)
+        self.assertIn("pc-kontrol-shell-v23", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=23")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -125,7 +125,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=22")', self.js)
+        self.assertIn('register("/sw.js?v=23")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -162,7 +162,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=22")', self.js)
+        self.assertIn('register("/sw.js?v=23")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -193,7 +193,9 @@ class FrontendContractTests(unittest.TestCase):
         coordinate_mapping = self.js.split("function screenPointToRatio(clientX, clientY) {", 1)[1].split("\n}", 1)[0]
         self.assertIn("activeElement.getBoundingClientRect()", coordinate_mapping)
         self.assertIn("state.screenZoom", coordinate_mapping)
-        self.assertIn("(bounds.width - imageWidth) / 2", coordinate_mapping)
+        self.assertIn('state.screenFitMode === "contain"', coordinate_mapping)
+        self.assertIn("(activeBounds.width - imageWidth) / 2", coordinate_mapping)
+        self.assertIn("localX / imageWidth * naturalWidth", coordinate_mapping)
         self.assertIn("naturalWidth - 1", coordinate_mapping)
         self.assertIn("setScreenControlEnabled(false)", self.js)
         self.assertIn('document.addEventListener("visibilitychange"', self.js)
@@ -201,17 +203,18 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("stopScreenStream();", self.js)
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
-        self.assertIn("object-fit: contain", self.css)
+        self.assertIn("object-fit: fill", self.css)
+        self.assertIn('.screen-viewport[data-fit="contain"] .screen-image', self.css)
         self.assertIn('id="virtual-display-toggle"', self.html)
         self.assertIn('id="virtual-display-label"', self.html)
         self.assertIn('fetch(apiUrl("/api/virtual-display")', self.js)
         self.assertIn('JSON.stringify({ enabled })', self.js)
         self.assertIn("function renderVirtualDisplayStatus(status)", self.js)
         self.assertIn(".screen-virtual-display-button", self.css)
-        self.assertIn('register("/sw.js?v=22")', self.js)
-        self.assertIn("pc-kontrol-shell-v22", self.service_worker)
-        self.assertIn('"/style.css?v=22"', self.service_worker)
-        self.assertIn('"/app.js?v=22"', self.service_worker)
+        self.assertIn('register("/sw.js?v=23")', self.js)
+        self.assertIn("pc-kontrol-shell-v23", self.service_worker)
+        self.assertIn('"/style.css?v=23"', self.service_worker)
+        self.assertIn('"/app.js?v=23"', self.service_worker)
 
     def test_virtual_display_open_routes_to_added_monitor_and_close_waits_for_primary(self) -> None:
         self.assertIn('"3. Ekranı Kapat" : "3. Ekranı Aç"', self.js)
@@ -283,8 +286,8 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("screenCanvas.height", dimensions)
         self.assertIn("screenViewport.getBoundingClientRect()", coordinate_mapping)
         self.assertIn("activeElement.getBoundingClientRect()", coordinate_mapping)
-        self.assertIn("activeBounds.left - bounds.left", coordinate_mapping)
-        self.assertIn("activeBounds.top - bounds.top", coordinate_mapping)
+        self.assertIn("activeBounds.left + (activeBounds.width - imageWidth) / 2", coordinate_mapping)
+        self.assertIn("activeBounds.top + (activeBounds.height - imageHeight) / 2", coordinate_mapping)
         self.assertIn("state.screenZoom", coordinate_mapping)
 
     def test_canvas_screen_geometry_and_control_lock_behavior_numerically(self) -> None:
@@ -346,7 +349,7 @@ class FrontendContractTests(unittest.TestCase):
         for element_id in (
             "screen-fullscreen-controls-toggle", "screen-fullscreen-exit",
             "screen-fullscreen-control-toggle", "screen-fullscreen-zoom-reset",
-            "screen-fullscreen-keyboard-toggle",
+            "screen-fullscreen-fit-toggle", "screen-fullscreen-keyboard-toggle",
         ):
             with self.subTest(element_id=element_id):
                 self.assertIn(element_id, elements)
@@ -367,6 +370,20 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("transition: transform .2s ease, opacity .2s ease", panel_css)
         self.assertIn("pointer-events: none", panel_css)
         self.assertIn("#panel-live.has-screen-controls-open .screen-fullscreen-control-panel", self.css)
+
+    def test_live_screen_fit_mode_defaults_to_fill_and_persists(self) -> None:
+        elements = {attrs.get("id"): attrs for _tag, attrs in self.parser.elements if attrs.get("id")}
+        fit_button = elements["screen-fullscreen-fit-toggle"]
+        self.assertEqual(fit_button.get("tabindex"), "-1")
+        self.assertIn('data-fit="fill"', self.html)
+        self.assertIn('const SCREEN_FIT_KEY = "pc-kontrol-screen-fit"', self.js)
+        self.assertIn('screenFitMode: "fill"', self.js)
+        fit_mode = self.js.split("function setScreenFitMode(mode, persist = false) {", 1)[1].split("\\n}", 1)[0]
+        self.assertIn("screenViewport.dataset.fit = state.screenFitMode", fit_mode)
+        self.assertIn("writeScreenPreference(SCREEN_FIT_KEY, state.screenFitMode)", fit_mode)
+        self.assertIn('screenFullscreenFitToggle.addEventListener("click", toggleScreenFitMode)', self.js)
+        self.assertIn("object-fit: fill", self.css)
+        self.assertIn('.screen-viewport[data-fit="contain"] .screen-canvas', self.css)
 
     def test_landscape_hardware_deck_has_fullscreen_grid_and_exit_control(self) -> None:
         ids = {

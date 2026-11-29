@@ -18,8 +18,8 @@ function extractFunction(name) {
   throw new Error(`unterminated ${name} function`);
 }
 
-function makeScreenContext(zoom, panX, panY) {
-  const viewport = { left: 12, top: 23, width: 400, height: 300 };
+function makeScreenContext(zoom, panX, panY, screenFitMode = "fill") {
+  const viewport = { left: 12, top: 23, right: 412, bottom: 323, width: 400, height: 300 };
   const canvasBounds = {
     left: viewport.left + panX + (1 - zoom) * viewport.width / 2,
     top: viewport.top + panY + (1 - zoom) * viewport.height / 2,
@@ -46,6 +46,7 @@ function makeScreenContext(zoom, panX, panY) {
       screenFrameWidth: 0,
       screenFrameHeight: 0,
       screenZoom: zoom,
+      screenFitMode,
       screenPanX: panX,
       screenPanY: panY,
       screenControlEnabled: false,
@@ -96,8 +97,26 @@ function assertNear(actual, expected, label) {
   assertNear(center.x_ratio, 0.5, "1x center x");
   assertNear(center.y_ratio, 0.5, "1x center y");
 
+  const topEdge = context.screenPointToRatio(viewport.left + 200, viewport.top + 15);
+  assert.ok(topEdge, "fill mode must make the whole viewport clickable");
+  assertNear(topEdge.y_ratio, 0.05, "fill mode top edge mapping");
+  const leftEdge = context.screenPointToRatio(viewport.left, viewport.top + 150);
+  const rightEdge = context.screenPointToRatio(viewport.right, viewport.top + 150);
+  assertNear(leftEdge.x_ratio, 0, "fill mode left edge mapping");
+  assertNear(rightEdge.x_ratio, 1, "fill mode right edge mapping");
+}
+
+{
+  const { context, viewport } = makeScreenContext(1, 0, 0, "contain");
+  context.state.screenRenderer = "image";
+  context.state.screenFrameWidth = 1920;
+  context.state.screenFrameHeight = 1080;
+  context.screenCanvas.hidden = true;
   const letterbox = context.screenPointToRatio(viewport.left + 200, viewport.top + 15);
-  assert.equal(letterbox, null, "letterbox pixels must not map to PC screen coordinates");
+  assert.equal(letterbox, null, "contain letterbox pixels must not map to PC screen coordinates");
+  const imageTop = context.screenPointToRatio(viewport.left + 200, viewport.top + 40);
+  assert.ok(imageTop, "contain mode image area must remain clickable");
+  assertNear(imageTop.y_ratio, 12 / 1079, "contain image top mapping");
 }
 
 {
@@ -123,4 +142,4 @@ function assertNear(actual, expected, label) {
   assert.equal(context.commands.length, 1, "locked state must leave the control WebSocket untouched");
 }
 
-console.log("Canvas coordinates, letterbox handling, and control lock flow passed.");
+console.log("Canvas coordinates for fill/contain and image fallback, letterbox handling, and control lock flow passed.");

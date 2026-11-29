@@ -13,6 +13,7 @@ const SCREEN_MONITOR_KEY = "pc-kontrol-screen-monitor";
 const VIRTUAL_DISPLAY_MONITOR_KEY = "pc-kontrol-virtual-display-monitor";
 const SCREEN_PROFILE_KEY = "pc-kontrol-screen-profile";
 const SCREEN_CURSOR_KEY = "pc-kontrol-screen-cursor";
+const SCREEN_FIT_KEY = "pc-kontrol-screen-fit";
 const DEFAULT_SENSITIVITY = 2.0;
 
 const pairingScreen = document.querySelector("#pairing-screen");
@@ -93,6 +94,7 @@ const screenPanel = document.querySelector("#panel-live");
 const screenFullscreenToggle = document.querySelector("#screen-fullscreen-toggle");
 const screenFullscreenExit = document.querySelector("#screen-fullscreen-exit");
 const screenFullscreenControlToggle = document.querySelector("#screen-fullscreen-control-toggle");
+const screenFullscreenFitToggle = document.querySelector("#screen-fullscreen-fit-toggle");
 const screenFullscreenControlPanel = document.querySelector("#screen-fullscreen-control-panel");
 const screenFullscreenControlsToggle = document.querySelector("#screen-fullscreen-controls-toggle");
 const screenFullscreenControls = document.querySelector(".screen-fullscreen-controls");
@@ -180,6 +182,7 @@ const state = {
   screenFpsWindowStart: 0,
   screenFullscreenActive: false,
   screenFullscreenControlsOpen: false,
+  screenFitMode: "fill",
   liveKeyboardOpen: false,
   deckFullscreenActive: false,
   landscapeFullscreenTarget: null,
@@ -683,12 +686,33 @@ function restoreScreenProfileForMode() {
   updateScreenQualityToggle();
 }
 
+function setScreenFitMode(mode, persist = false) {
+  state.screenFitMode = mode === "contain" ? "contain" : "fill";
+  screenViewport.dataset.fit = state.screenFitMode;
+  const fillEnabled = state.screenFitMode === "fill";
+  screenFullscreenFitToggle.setAttribute("aria-pressed", String(fillEnabled));
+  screenFullscreenFitToggle.setAttribute(
+    "aria-label",
+    fillEnabled ? "Tam kapla açık; orijinal orana geç" : "Orijinal oran açık; tam kaplaya geç"
+  );
+  screenFullscreenFitToggle.title = fillEnabled
+    ? "Tam Kapla · Orijinal Oran'a geç"
+    : "Orijinal Oran · Tam Kapla'ya geç";
+  if (persist) writeScreenPreference(SCREEN_FIT_KEY, state.screenFitMode);
+  resetScreenZoom();
+}
+
+function toggleScreenFitMode() {
+  setScreenFitMode(state.screenFitMode === "fill" ? "contain" : "fill", true);
+}
+
 function restoreScreenPreferences() {
   const monitorId = Number(readScreenPreference(SCREEN_MONITOR_KEY));
   if (Number.isSafeInteger(monitorId) && monitorId > 0) state.selectedMonitorId = monitorId;
   restoreScreenProfileForMode();
   const cursorPreference = readScreenPreference(SCREEN_CURSOR_KEY);
   setScreenCursorEnabled(cursorPreference === null || cursorPreference !== "false");
+  setScreenFitMode(readScreenPreference(SCREEN_FIT_KEY));
 }
 
 function isLiveTabActive() {
@@ -951,8 +975,10 @@ function clampScreenPan() {
   if (!frameWidth || !frameHeight) return;
   const bounds = screenViewport.getBoundingClientRect();
   const fit = Math.min(bounds.width / frameWidth, bounds.height / frameHeight);
-  const scaledWidth = frameWidth * fit * state.screenZoom;
-  const scaledHeight = frameHeight * fit * state.screenZoom;
+  const baseWidth = state.screenFitMode === "fill" ? bounds.width : frameWidth * fit;
+  const baseHeight = state.screenFitMode === "fill" ? bounds.height : frameHeight * fit;
+  const scaledWidth = baseWidth * state.screenZoom;
+  const scaledHeight = baseHeight * state.screenZoom;
   const maxX = Math.max(0, (scaledWidth - bounds.width) / 2);
   const maxY = Math.max(0, (scaledHeight - bounds.height) / 2);
   state.screenPanX = Math.max(-maxX, Math.min(maxX, state.screenPanX));
@@ -977,23 +1003,29 @@ function resetScreenZoom() {
 function screenPointToRatio(clientX, clientY) {
   const { width: naturalWidth, height: naturalHeight } = getScreenDimensions();
   if (!state.screenReady || !naturalWidth || !naturalHeight) return null;
-  const bounds = screenViewport.getBoundingClientRect();
+  const viewportBounds = screenViewport.getBoundingClientRect();
+  if (clientX < viewportBounds.left || clientY < viewportBounds.top
+      || clientX > viewportBounds.right || clientY > viewportBounds.bottom) return null;
   const activeElement = state.screenRenderer === "canvas" && !screenCanvas.hidden
     ? screenCanvas
     : screenImage;
   const activeBounds = activeElement.getBoundingClientRect();
-  const fit = Math.min(bounds.width / naturalWidth, bounds.height / naturalHeight);
-  const imageWidth = naturalWidth * fit;
-  const imageHeight = naturalHeight * fit;
-  const localX = clientX - bounds.left;
-  const localY = clientY - bounds.top;
-  const panX = activeBounds.left - bounds.left - (1 - state.screenZoom) * bounds.width / 2;
-  const panY = activeBounds.top - bounds.top - (1 - state.screenZoom) * bounds.height / 2;
-  const unscaledX = (localX - bounds.width / 2 - panX) / state.screenZoom + bounds.width / 2;
-  const unscaledY = (localY - bounds.height / 2 - panY) / state.screenZoom + bounds.height / 2;
-  const sourceX = (unscaledX - (bounds.width - imageWidth) / 2) / fit;
-  const sourceY = (unscaledY - (bounds.height - imageHeight) / 2) / fit;
-  if (sourceX < 0 || sourceY < 0 || sourceX > naturalWidth || sourceY > naturalHeight) return null;
+  const zoom = Math.max(0.001, state.screenZoom);
+  const baseWidth = activeBounds.width / zoom;
+  const baseHeight = activeBounds.height / zoom;
+  if (!baseWidth || !baseHeight) return null;
+  const fit = state.screenFitMode === "contain"
+    ? Math.min(baseWidth / naturalWidth, baseHeight / naturalHeight)
+    : null;
+  const imageWidth = fit === null ? activeBounds.width : naturalWidth * fit * zoom;
+  const imageHeight = fit === null ? activeBounds.height : naturalHeight * fit * zoom;
+  const imageLeft = activeBounds.left + (activeBounds.width - imageWidth) / 2;
+  const imageTop = activeBounds.top + (activeBounds.height - imageHeight) / 2;
+  const localX = clientX - imageLeft;
+  const localY = clientY - imageTop;
+  if (localX < 0 || localY < 0 || localX > imageWidth || localY > imageHeight) return null;
+  const sourceX = localX / imageWidth * naturalWidth;
+  const sourceY = localY / imageHeight * naturalHeight;
   return {
     x_ratio: Math.max(0, Math.min(1, sourceX / Math.max(1, naturalWidth - 1))),
     y_ratio: Math.max(0, Math.min(1, sourceY / Math.max(1, naturalHeight - 1))),
@@ -2221,6 +2253,7 @@ screenFullscreenControlToggle.addEventListener("click", toggleScreenControl);
 screenFullscreenControlsToggle.addEventListener("click", () => {
   setScreenFullscreenControlsOpen(!state.screenFullscreenControlsOpen);
 });
+screenFullscreenFitToggle.addEventListener("click", toggleScreenFitMode);
 screenFullscreenControls.addEventListener("pointerdown", (event) => {
   if (event.target.closest?.("button")) event.preventDefault();
 });
@@ -2832,7 +2865,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=22").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=23").catch(() => {});
   }
   if (state.nativeMode) {
     const localProfile = readConnectionProfile("local");

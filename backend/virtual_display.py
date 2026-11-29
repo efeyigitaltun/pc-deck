@@ -29,6 +29,8 @@ SDC_APPLY = 0x00000080
 SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x00000020
 SDC_ALLOW_CHANGES = 0x00000400
 SDC_SAVE_TO_DATABASE = 0x00000200
+SDC_TOPOLOGY_EXTEND = 0x00000002
+DISPLAYCONFIG_PIXELFORMAT_32BPP = 4
 SET_DISPLAY_CONFIG_FLAGS = (
     SDC_APPLY
     | SDC_USE_SUPPLIED_DISPLAY_CONFIG
@@ -514,9 +516,11 @@ def _mode_source_geometry(configuration: _DisplayConfiguration, record: _Display
     return int(mode.position.x), int(mode.position.y), int(mode.width), int(mode.height)
 
 
-def _apply_display_configuration(paths: list[_DisplayConfigPathInfo], modes: list[_DisplayConfigModeInfo]) -> None:
-    if not paths:
-        raise OSError("The supplied display configuration contains no active display paths.")
+def _set_display_config(
+    paths: list[_DisplayConfigPathInfo] | None,
+    modes: list[_DisplayConfigModeInfo] | None,
+    flags: int,
+) -> int:
     user32 = _load_user32()
     set_config = user32.SetDisplayConfig
     set_config.argtypes = [
@@ -527,19 +531,28 @@ def _apply_display_configuration(paths: list[_DisplayConfigPathInfo], modes: lis
         ctypes.c_uint32,
     ]
     set_config.restype = ctypes.c_long
-    path_array = (_DisplayConfigPathInfo * len(paths))(*paths)
-    mode_array = (_DisplayConfigModeInfo * max(1, len(modes)))()
-    for index, mode in enumerate(modes):
-        mode_array[index] = mode
-    result = set_config(
-        len(paths),
+
+    path_array = None
+    if paths:
+        path_array = (_DisplayConfigPathInfo * len(paths))(*paths)
+    mode_array = None
+    if modes:
+        mode_array = (_DisplayConfigModeInfo * len(modes))(*modes)
+    return int(set_config(
+        len(paths) if paths else 0,
         path_array,
-        len(modes),
+        len(modes) if modes else 0,
         mode_array,
-        SET_DISPLAY_CONFIG_FLAGS,
-    )
+        flags,
+    ))
+
+
+def _apply_display_configuration(paths: list[_DisplayConfigPathInfo], modes: list[_DisplayConfigModeInfo]) -> None:
+    if not paths:
+        raise OSError("The supplied display configuration contains no active display paths.")
+    result = _set_display_config(paths, modes, SET_DISPLAY_CONFIG_FLAGS)
     if result != 0:
-        raise OSError(f"SetDisplayConfig failed ({result}).")
+        raise OSError(result, f"SetDisplayConfig failed ({result}).")
 
 
 def _failure(message: str) -> DisplayOperationResult:
@@ -579,107 +592,125 @@ def disable_virtual_display(target_id: str) -> DisplayOperationResult:
         return _failure(str(exc) or "Sanal ekran kapatılamadı.")
 
 
+def _error_summary(stage: str, exc: BaseException) -> str:
+    error_code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+    if error_code is not None:
+        return f"{stage} (Windows error code {error_code})"
+    return f"{stage} ({exc})"
+
+
 def enable_virtual_display(target_id: str) -> DisplayOperationResult:
-    """Activate an available target as an extended desktop to the right."""
+    """Activate an available target using automatic and fallback display modes."""
     if not _is_windows():
         return _failure("Sanal ekran yönetimi yalnızca Windows'ta kullanılabilir.")
     if not isinstance(target_id, str) or not target_id.strip():
         return _failure("Sanal ekran hedefi seçilmedi.")
+
     try:
         configuration = _query_display_configuration()
         candidates = [item for item in configuration.paths if item.target_id == target_id]
         if not candidates:
             return _failure("Sanal ekran hedefi artık bulunamıyor.")
-        active_record = next((item for item in candidates if item.is_active), None)
-        if active_record is not None:
+        if any(item.is_active for item in candidates):
             return DisplayOperationResult(True, "Sanal ekran zaten açık.", False)
-        record = next((item for item in candidates if item.is_available), candidates[0])
-        if not record.is_available:
+
+        available_candidates = [item for item in candidates if item.is_available]
+        if not available_candidates:
             return _failure("Sanal ekran şu anda Windows tarafından kullanılamıyor.")
 
-        user32 = _load_user32()
-        preferred = _target_preferred_mode(user32, record.raw)
-        old_target_mode_index = int(record.raw.targetInfo.modeInfoIdx)
-        old_target_mode = (
-            configuration.mode_infos[old_target_mode_index]
-            if old_target_mode_index != DISPLAYCONFIG_PATH_MODE_IDX_INVALID
-            and old_target_mode_index < len(configuration.mode_infos)
-            and configuration.mode_infos[old_target_mode_index].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_TARGET
-            else None
-        )
-        if preferred is None and old_target_mode is None:
-            return _failure("Sanal ekran için Windows tarafından bir görüntü modu sağlanmadı.")
-
         active_records = [item for item in configuration.paths if item.is_active]
-        paths, modes = _copy_active_configuration(configuration, active_records)
-        new_path = copy.copy(record.raw)
-        source_adapter = new_path.sourceInfo.adapterId
-        used_source_ids = {
-            int(item.raw.sourceInfo.id)
-            for item in active_records
-            if _luid_key(item.raw.sourceInfo.adapterId) == _luid_key(source_adapter)
-        }
-        source_id = int(new_path.sourceInfo.id)
-        if source_id in used_source_ids:
-            source_id = next(
-                (candidate for candidate in range(32) if candidate not in used_source_ids),
-                -1,
-            )
-        if source_id < 0:
-            return _failure("Sanal ekran için boş görüntü kaynağı bulunamadı.")
+        used_source_ids: dict[tuple[int, int], set[int]] = {}
+        for item in active_records:
+            adapter_key = _luid_key(item.raw.sourceInfo.adapterId)
+            used_source_ids.setdefault(adapter_key, set()).add(int(item.raw.sourceInfo.id))
 
-        current_geometries = [
+        record = next((
+            item for item in available_candidates
+            if int(item.raw.sourceInfo.id) not in used_source_ids.get(
+                _luid_key(item.raw.sourceInfo.adapterId), set(),
+            )
+        ), None)
+        if record is None:
+            record = available_candidates[0]
+            adapter_key = _luid_key(record.raw.sourceInfo.adapterId)
+            occupied_ids = used_source_ids.get(adapter_key, set())
+            source_id = next((candidate for candidate in range(32) if candidate not in occupied_ids), -1)
+            if source_id < 0:
+                return _failure("Sanal ekran için aynı bağdaştırıcıda boş görüntü kaynağı bulunamadı.")
+        else:
+            source_id = int(record.raw.sourceInfo.id)
+
+        base_paths, base_modes = _copy_active_configuration(configuration, active_records)
+        target_path = copy.copy(record.raw)
+        target_path.sourceInfo.id = source_id
+        target_path.sourceInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID
+        target_path.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID
+        target_path.flags |= DISPLAYCONFIG_PATH_ACTIVE
+
+        errors: list[str] = []
+
+        automatic_paths = [copy.copy(path) for path in base_paths]
+        automatic_paths.append(copy.copy(target_path))
+        try:
+            _apply_display_configuration(automatic_paths, [copy.copy(mode) for mode in base_modes])
+            return DisplayOperationResult(True, "Sanal ekran açıldı ve masaüstüne eklendi.", True)
+        except (AttributeError, OSError, TypeError, ValueError) as exc:
+            errors.append(_error_summary("Otomatik mod seçimi başarısız", exc))
+
+        geometries = [
             geometry
             for item in active_records
             if (geometry := _mode_source_geometry(configuration, item)) is not None
         ]
-        if not current_geometries:
-            return _failure("Masaüstünün mevcut konumu doğrulanamadı; işlem güvenli şekilde iptal edildi.")
-        right_edge = max(x + width for x, _y, width, _height in current_geometries)
-        if preferred is not None:
-            width, height = int(preferred.width), int(preferred.height)
+        if geometries:
+            right_edge = max(x + width for x, _y, width, _height in geometries)
+            synthetic_path = copy.copy(target_path)
+            synthetic_modes = [copy.copy(mode) for mode in base_modes]
+            source_mode = _DisplayConfigModeInfo()
+            source_mode.infoType = DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE
+            source_mode.id = source_id
+            source_mode.adapterId = synthetic_path.sourceInfo.adapterId
+            source_mode.sourceMode.position.x = right_edge
+            source_mode.sourceMode.position.y = 0
+            source_mode.sourceMode.width = 1920
+            source_mode.sourceMode.height = 1080
+            source_mode.sourceMode.pixelFormat = DISPLAYCONFIG_PIXELFORMAT_32BPP
+            synthetic_path.sourceInfo.modeInfoIdx = len(synthetic_modes)
+            synthetic_path.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID
+            synthetic_modes.append(source_mode)
+            synthetic_paths = [copy.copy(path) for path in base_paths]
+            synthetic_paths.append(synthetic_path)
+            try:
+                _apply_display_configuration(synthetic_paths, synthetic_modes)
+                return DisplayOperationResult(
+                    True,
+                    "Sanal ekran açıldı; 1920x1080 genişletme modu uygulandı.",
+                    True,
+                )
+            except (AttributeError, OSError, TypeError, ValueError) as exc:
+                errors.append(_error_summary("Sentetik source modu başarısız", exc))
         else:
-            target_mode = old_target_mode.targetMode.targetVideoSignalInfo
-            width, height = int(target_mode.activeSize.cx), int(target_mode.activeSize.cy)
-        if width <= 0 or height <= 0:
-            return _failure("Sanal ekran çözünürlüğü geçersiz.")
+            errors.append("Sentetik source modu için aktif ekran konumu doğrulanamadı")
 
-        source_mode = _DisplayConfigModeInfo()
-        source_mode.infoType = DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE
-        source_mode.id = source_id
-        source_mode.adapterId = source_adapter
-        source_mode.sourceMode.position.x = right_edge
-        source_mode.sourceMode.position.y = 0
-        source_mode.sourceMode.width = width
-        source_mode.sourceMode.height = height
-        source_mode.sourceMode.pixelFormat = 0
-        new_path.sourceInfo.id = source_id
-        new_path.sourceInfo.modeInfoIdx = len(modes)
-        modes.append(source_mode)
+        try:
+            result = _set_display_config(None, None, SDC_TOPOLOGY_EXTEND | SDC_APPLY)
+            if result != 0:
+                errors.append(f"Genişletme topolojisi başarısız (Windows error code {result})")
+            else:
+                updated_configuration = _query_display_configuration()
+                if any(
+                    item.target_id == target_id and item.is_active
+                    for item in updated_configuration.paths
+                ):
+                    return DisplayOperationResult(True, "Sanal ekran Windows genişletme topolojisiyle açıldı.", True)
+                errors.append("Genişletme topolojisi uygulandı ancak hedef ekran etkinleşmedi")
+        except (AttributeError, OSError, TypeError, ValueError) as exc:
+            errors.append(_error_summary("Genişletme topolojisi başarısız", exc))
 
-        if preferred is not None:
-            target_video = _VideoSignalInfo()
-            target_video.pixelRate = preferred.pixelRate
-            target_video.hSyncFreq = preferred.hSyncFreq
-            target_video.vSyncFreq = preferred.vSyncFreq
-            target_video.activeSize = _Size(width, height)
-            target_video.totalSize = _Size(width, height)
-            target_video.videoStandard = 0
-            target_video.scanLineOrdering = preferred.scanLineOrdering
-            target_mode = _DisplayConfigModeInfo()
-            target_mode.infoType = DISPLAYCONFIG_MODE_INFO_TYPE_TARGET
-            target_mode.id = int(new_path.targetInfo.id)
-            target_mode.adapterId = new_path.targetInfo.adapterId
-            target_mode.targetMode.targetVideoSignalInfo = target_video
-        else:
-            target_mode = copy.copy(old_target_mode)
-        new_path.targetInfo.modeInfoIdx = len(modes)
-        modes.append(target_mode)
-        new_path.flags |= DISPLAYCONFIG_PATH_ACTIVE
-        paths.append(new_path)
-        _apply_display_configuration(paths, modes)
-        return DisplayOperationResult(True, "Sanal ekran açıldı ve masaüstünün sağına eklendi.", True)
-    except (AttributeError, OSError, TypeError, ValueError, StopIteration) as exc:
+        message = "Sanal ekran açılamadı. " + "; ".join(errors)
+        logger.warning("Virtual display enable failed safely: %s", message)
+        return _failure(message)
+    except (AttributeError, OSError, TypeError, ValueError) as exc:
         logger.warning("Virtual display enable failed safely: %s", exc)
         return _failure(str(exc) or "Sanal ekran açılamadı.")
 

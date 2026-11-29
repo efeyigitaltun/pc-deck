@@ -186,7 +186,57 @@ class VirtualDisplayTests(unittest.TestCase):
         self.assertEqual(paths[0].targetInfo.id, 0)
         self.assertTrue(paths[0].flags & virtual.DISPLAYCONFIG_PATH_ACTIVE)
 
-    def test_enable_adds_available_target_to_right_of_current_desktop(self) -> None:
+    def test_enable_passive_target_with_invalid_mode_indices_uses_automatic_mode(self) -> None:
+        primary, modes = make_path_record(
+            "primary", active=True, source_id=0, target_index=0, x=0, y=0,
+        )
+        inactive, _inactive_modes = make_path_record(
+            "virtual", active=False, source_id=1, target_index=1,
+        )
+        self.assertEqual(inactive.raw.sourceInfo.modeInfoIdx, virtual.DISPLAYCONFIG_PATH_MODE_IDX_INVALID)
+        self.assertEqual(inactive.raw.targetInfo.modeInfoIdx, virtual.DISPLAYCONFIG_PATH_MODE_IDX_INVALID)
+        configuration = virtual._DisplayConfiguration([primary, inactive], modes)
+        applied = Mock()
+        with patch.object(virtual, "_is_windows", return_value=True), patch.object(
+            virtual, "_query_display_configuration", return_value=configuration,
+        ), patch.object(virtual, "_apply_display_configuration", applied):
+            result = virtual.enable_virtual_display("virtual")
+
+        self.assertTrue(result.success, result.message)
+        paths, supplied_modes = applied.call_args.args
+        new_path = next(path for path in paths if path.targetInfo.id == 1)
+        self.assertTrue(new_path.flags & virtual.DISPLAYCONFIG_PATH_ACTIVE)
+        self.assertEqual(new_path.sourceInfo.modeInfoIdx, 0xFFFFFFFF)
+        self.assertEqual(new_path.targetInfo.modeInfoIdx, 0xFFFFFFFF)
+        self.assertEqual(len(supplied_modes), len(modes))
+        self.assertEqual(
+            [mode.infoType for mode in supplied_modes],
+            [mode.infoType for mode in modes],
+        )
+
+    def test_enable_selects_target_path_with_unused_source_id_on_same_adapter(self) -> None:
+        active, modes = make_path_record(
+            "primary", active=True, source_id=5, target_index=0, x=0, y=0,
+        )
+        occupied_path, _ = make_path_record(
+            "virtual", active=False, source_id=5, target_index=1,
+        )
+        free_path, _ = make_path_record(
+            "virtual", active=False, source_id=7, target_index=1,
+        )
+        configuration = virtual._DisplayConfiguration([active, occupied_path, free_path], modes)
+        applied = Mock()
+        with patch.object(virtual, "_is_windows", return_value=True), patch.object(
+            virtual, "_query_display_configuration", return_value=configuration,
+        ), patch.object(virtual, "_apply_display_configuration", applied):
+            result = virtual.enable_virtual_display("virtual")
+
+        self.assertTrue(result.success, result.message)
+        paths, _supplied_modes = applied.call_args.args
+        virtual_path = next(path for path in paths if path.targetInfo.id == 1)
+        self.assertEqual(virtual_path.sourceInfo.id, 7)
+
+    def test_enable_retries_with_synthetic_source_mode_after_automatic_mode_fails(self) -> None:
         primary, modes = make_path_record(
             "primary", active=True, source_id=0, target_index=0, x=0, y=0,
         )
@@ -194,24 +244,71 @@ class VirtualDisplayTests(unittest.TestCase):
             "virtual", active=False, source_id=1, target_index=1,
         )
         configuration = virtual._DisplayConfiguration([primary, inactive], modes)
-        preferred = virtual._TargetPreferredMode()
-        preferred.width = 1280
-        preferred.height = 720
-        applied = Mock()
+        applied = Mock(side_effect=[OSError(87, "automatic mode rejected"), None])
         with patch.object(virtual, "_is_windows", return_value=True), patch.object(
             virtual, "_query_display_configuration", return_value=configuration,
-        ), patch.object(virtual, "_load_user32", return_value=object()), patch.object(
-            virtual, "_target_preferred_mode", return_value=preferred,
         ), patch.object(virtual, "_apply_display_configuration", applied):
             result = virtual.enable_virtual_display("virtual")
+
         self.assertTrue(result.success, result.message)
-        paths, _modes = applied.call_args.args
-        self.assertEqual(len(paths), 2)
+        self.assertEqual(applied.call_count, 2)
+        paths, supplied_modes = applied.call_args_list[1].args
         new_path = next(path for path in paths if path.targetInfo.id == 1)
-        source = _modes[new_path.sourceInfo.modeInfoIdx].sourceMode
+        source = supplied_modes[new_path.sourceInfo.modeInfoIdx].sourceMode
         self.assertEqual((source.position.x, source.position.y), (1920, 0))
-        self.assertEqual((source.width, source.height), (1280, 720))
+        self.assertEqual((source.width, source.height), (1920, 1080))
+        self.assertEqual(source.pixelFormat, virtual.DISPLAYCONFIG_PIXELFORMAT_32BPP)
+        self.assertEqual(new_path.targetInfo.modeInfoIdx, 0xFFFFFFFF)
         self.assertTrue(new_path.flags & virtual.DISPLAYCONFIG_PATH_ACTIVE)
+
+    def test_enable_uses_topology_extend_and_verifies_target_after_two_failures(self) -> None:
+        primary, primary_modes = make_path_record(
+            "primary", active=True, source_id=0, target_index=0, x=0, y=0,
+        )
+        inactive, _inactive_modes = make_path_record(
+            "virtual", active=False, source_id=1, target_index=1,
+        )
+        active_virtual, virtual_modes = make_path_record(
+            "virtual", active=True, source_id=1, target_index=1, x=1920, y=0,
+            mode_offset=len(primary_modes),
+        )
+        configuration = virtual._DisplayConfiguration([primary, inactive], primary_modes)
+        activated = virtual._DisplayConfiguration(
+            [primary, active_virtual], primary_modes + virtual_modes,
+        )
+        applied = Mock(side_effect=[OSError(87, "auto failed"), OSError(123, "source mode failed")])
+        set_config = Mock(return_value=0)
+        with patch.object(virtual, "_is_windows", return_value=True), patch.object(
+            virtual, "_query_display_configuration", side_effect=[configuration, activated],
+        ), patch.object(virtual, "_apply_display_configuration", applied), patch.object(
+            virtual, "_set_display_config", set_config,
+        ):
+            result = virtual.enable_virtual_display("virtual")
+
+        self.assertTrue(result.success, result.message)
+        set_config.assert_called_once_with(None, None, virtual.SDC_TOPOLOGY_EXTEND | virtual.SDC_APPLY)
+
+    def test_enable_reports_windows_error_codes_when_all_fallbacks_fail(self) -> None:
+        primary, modes = make_path_record(
+            "primary", active=True, source_id=0, target_index=0, x=0, y=0,
+        )
+        inactive, _inactive_modes = make_path_record(
+            "virtual", active=False, source_id=1, target_index=1,
+        )
+        configuration = virtual._DisplayConfiguration([primary, inactive], modes)
+        applied = Mock(side_effect=[OSError(87, "auto failed"), OSError(123, "source mode failed")])
+        set_config = Mock(return_value=5)
+        with patch.object(virtual, "_is_windows", return_value=True), patch.object(
+            virtual, "_query_display_configuration", return_value=configuration,
+        ), patch.object(virtual, "_apply_display_configuration", applied), patch.object(
+            virtual, "_set_display_config", set_config,
+        ):
+            result = virtual.enable_virtual_display("virtual")
+
+        self.assertFalse(result.success)
+        for error_code in ("87", "123", "5"):
+            with self.subTest(error_code=error_code):
+                self.assertIn(error_code, result.message)
 
     def test_reconnect_cancels_ten_second_grace_disable(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

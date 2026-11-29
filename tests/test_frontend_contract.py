@@ -100,9 +100,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=18"', self.html)
-        self.assertIn('src="/app.js?v=18"', self.html)
-        self.assertIn("pc-kontrol-shell-v18", self.service_worker)
+        self.assertIn('href="/style.css?v=19"', self.html)
+        self.assertIn('src="/app.js?v=19"', self.html)
+        self.assertIn("pc-kontrol-shell-v19", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=19")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_dynamic_deck_has_logo_only_keys_and_edit_power_dialogs(self) -> None:
@@ -124,7 +125,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=18")', self.js)
+        self.assertIn('register("/sw.js?v=19")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -161,7 +162,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=18")', self.js)
+        self.assertIn('register("/sw.js?v=19")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -200,13 +201,13 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.screen-viewport\s*\{[^}]*touch-action:\s*none")
         self.assertIn(".screen-canvas, .screen-image", self.css)
         self.assertIn("object-fit: contain", self.css)
-        self.assertIn('register("/sw.js?v=18")', self.js)
-        self.assertIn("pc-kontrol-shell-v18", self.service_worker)
-        self.assertIn('"/style.css?v=18"', self.service_worker)
-        self.assertIn('"/app.js?v=18"', self.service_worker)
+        self.assertIn('register("/sw.js?v=19")', self.js)
+        self.assertIn("pc-kontrol-shell-v19", self.service_worker)
+        self.assertIn('\"/style.css?v=19\"', self.service_worker)
+        self.assertIn('\"/app.js?v=19\"', self.service_worker)
 
     def test_live_screen_stream_ack_canvas_profiles_and_preferences(self) -> None:
-        for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30"):
+        for profile in ("smooth", "balanced", "text", "saver", "ultra_1080p30", "local", "remote"):
             with self.subTest(profile=profile):
                 self.assertIn(f'<option value="{profile}"', self.html)
         self.assertIn('option.textContent = `Monitör ${monitor.id} (${displayRole})', self.js)
@@ -214,7 +215,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('const SCREEN_PROFILE_KEY = "pc-kontrol-screen-profile"', self.js)
         self.assertIn('const SCREEN_CURSOR_KEY = "pc-kontrol-screen-cursor"', self.js)
         self.assertIn('value="ultra_1080p30">1080p / 30 FPS (Yüksek)', self.html)
-        self.assertIn("screenProfileSelect.value = profile", self.js)
+        self.assertIn("screenProfileSelect.value = hasSavedProfile", self.js)
+        profile_restore = self.js.split("function restoreScreenProfileForMode() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('state.connectionMode === "remote" ? "remote" : "local"', profile_restore)
         self.assertIn("writeScreenPreference(SCREEN_PROFILE_KEY, screenProfileSelect.value)", self.js)
         self.assertIn("show_cursor: state.screenCursorEnabled", self.js)
         self.assertIn("createImageBitmap(frame)", self.js)
@@ -444,10 +447,33 @@ class FrontendContractTests(unittest.TestCase):
         self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*aspect-ratio:\s*1")
         self.assertRegex(self.css, r"\.deck-key\s*\{[^}]*border-radius:\s*16px")
 
+    def test_local_and_tailscale_connection_profiles_are_separate(self) -> None:
+        self.assertIn('id="connection-mode-switch"', self.html)
+        self.assertIn('id="connection-open-button"', self.html)
+        self.assertIn('role="group" aria-label="Bağlantı yöntemi"', self.html)
+        self.assertIn('connectionOpenButton.addEventListener("click", () => openConnectionPicker())', self.js)
+        connection_picker = self.js.split("function openConnectionPicker() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("showPairing();", connection_picker)
+        self.assertNotIn("removeDeviceToken", connection_picker)
+        self.assertIn('data-connection-mode="local"', self.html)
+        self.assertIn('data-connection-mode="remote"', self.html)
+        self.assertIn('id="remote-pc-form"', self.html)
+        self.assertIn('placeholder="100.64.0.1 veya pc.tailnet.ts.net"', self.html)
+        self.assertIn('const LOCAL_PC_URL_KEY = "pc-kontrol-local-pc-url"', self.js)
+        self.assertIn('const REMOTE_PC_URL_KEY = "pc-kontrol-remote-pc-url"', self.js)
+        self.assertIn('async function connectToPc(address, name = "", mode = state.connectionMode)', self.js)
+        self.assertIn('const base = new URL(state.pcBaseUrl || window.location.origin)', self.js)
+        self.assertIn('PC ve telefonda Tailscale\'in açık olduğundan emin olun.', self.js)
+        self.assertIn('state.connectionMode === "remote" ? "remote" : "local"', self.js)
+        self.assertIn('id="screen-quality-toggle"', self.html)
+        self.assertIn('screenQualityToggle.addEventListener("click"', self.js)
+        self.assertIn('state.connectionMode === "remote"', self.js)
+        self.assertIn(".connection-mode-switch", self.css)
+
     def test_native_android_connection_uses_discovery_and_per_pc_tokens(self) -> None:
         self.assertIn('window.Capacitor?.isNativePlatform?.()', self.js)
         self.assertIn("function apiUrl(path)", self.js)
-        self.assertIn("new URL(path, window.location.origin)", self.js)
+        self.assertIn("new URL(path, state.pcBaseUrl || window.location.origin)", self.js)
         self.assertIn("function webSocketUrl(path)", self.js)
         self.assertIn("function tokenStorageKey(baseUrl = state.pcBaseUrl)", self.js)
         self.assertIn('message.type === "screen_error"', self.js)

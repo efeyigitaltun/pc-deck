@@ -160,6 +160,24 @@ class ScreenApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ready["jpeg_quality"], 70)
         self.assertEqual(self.capture.capture_calls[0], (1, "ultra_1080p30", True))
 
+    async def test_remote_profile_announces_low_bandwidth_quality(self) -> None:
+        socket = FakeScreenWebSocket(
+            f"pc-screen.v1, auth.{self.token}",
+            {"type": "start", "monitor_id": 1, "profile": "remote"},
+        )
+
+        await main.screen_socket(socket)
+
+        ready_messages = [message for message in socket.sent_json if message["type"] == "screen_ready"]
+        self.assertEqual(len(ready_messages), 1)
+        if not ready_messages:
+            return
+        ready = ready_messages[0]
+        self.assertEqual(ready["profile"], "remote")
+        self.assertEqual(ready["fps"], 15)
+        self.assertEqual(ready["jpeg_quality"], 55)
+        self.assertEqual(self.capture.capture_calls[0], (1, "remote", True))
+
     async def test_screen_socket_requires_protocol_and_valid_token_before_accept(self) -> None:
         missing_protocol = FakeScreenWebSocket(f"auth.{self.token}")
         await main.screen_socket(missing_protocol)

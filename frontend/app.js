@@ -1,6 +1,10 @@
 const TOKEN_KEY = "pc-kontrol-device-token";
 const LAST_PC_KEY = "pc-kontrol-last-pc-url";
 const LAST_PC_NAME_KEY = "pc-kontrol-last-pc-name";
+const LOCAL_PC_URL_KEY = "pc-kontrol-local-pc-url";
+const LOCAL_PC_NAME_KEY = "pc-kontrol-local-pc-name";
+const REMOTE_PC_URL_KEY = "pc-kontrol-remote-pc-url";
+const REMOTE_PC_NAME_KEY = "pc-kontrol-remote-pc-name";
 const CONTROL_PROTOCOL = "pc-control.v1";
 const SCREEN_PROTOCOL = "pc-screen.v1";
 const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity";
@@ -17,6 +21,12 @@ const pairingMessage = document.querySelector("#pairing-message");
 const pairingHeading = document.querySelector("#pairing-heading");
 const pairingDescription = document.querySelector("#pairing-description");
 const pcPicker = document.querySelector("#pc-picker");
+const connectionModeSwitch = document.querySelector("#connection-mode-switch");
+const connectionModeButtons = [...connectionModeSwitch.querySelectorAll("[data-connection-mode]")];
+const remotePicker = document.querySelector("#remote-picker");
+const remotePcForm = document.querySelector("#remote-pc-form");
+const remotePcAddress = document.querySelector("#remote-pc-address");
+const remotePcStatus = document.querySelector("#remote-pc-status");
 const pcDiscoverButton = document.querySelector("#pc-discover");
 const pcPickerStatus = document.querySelector("#pc-picker-status");
 const pcList = document.querySelector("#pc-list");
@@ -29,6 +39,7 @@ const connectionState = document.querySelector("#connection-state");
 const latencyValue = document.querySelector("#latency-value");
 const wakeToggle = document.querySelector("#wake-toggle");
 const logoutButton = document.querySelector("#logout-button");
+const connectionOpenButton = document.querySelector("#connection-open-button");
 const toast = document.querySelector("#toast");
 const deckPanel = document.querySelector("#panel-deck");
 const deckGrid = document.querySelector("#deck-grid");
@@ -61,6 +72,8 @@ const windowToolbar = document.querySelector("#window-toolbar");
 const screenMonitorSelect = document.querySelector("#screen-monitor-select");
 const screenMonitorRefresh = document.querySelector("#screen-monitor-refresh");
 const screenProfileSelect = document.querySelector("#screen-profile-select");
+const screenQualityToggle = document.querySelector("#screen-quality-toggle");
+const screenQualityLabel = document.querySelector("#screen-quality-label");
 const screenControlToggle = document.querySelector("#screen-control-toggle");
 const screenCursorToggle = document.querySelector("#screen-cursor-toggle");
 const screenSideModeToggle = document.querySelector("#screen-side-mode");
@@ -162,6 +175,7 @@ const state = {
   landscapeFullscreenTransition: false,
   fullscreenPillHome: null,
   nativeMode: false,
+  connectionMode: "local",
   pcBaseUrl: null,
   selectedPcName: "",
   discoveredPcs: [],
@@ -172,7 +186,9 @@ function isNativeApp() {
 }
 
 function tokenStorageKey(baseUrl = state.pcBaseUrl) {
-  return isNativeApp() && baseUrl ? `${TOKEN_KEY}:${baseUrl}` : TOKEN_KEY;
+  if (!baseUrl) return TOKEN_KEY;
+  const origin = new URL(baseUrl).origin;
+  return isNativeApp() || origin !== window.location.origin ? `${TOKEN_KEY}:${origin}` : TOKEN_KEY;
 }
 
 function getDeviceToken(baseUrl = state.pcBaseUrl) {
@@ -188,19 +204,13 @@ function removeDeviceToken(baseUrl = state.pcBaseUrl) {
 }
 
 function apiUrl(path) {
-  return state.nativeMode && state.pcBaseUrl
-    ? `${state.pcBaseUrl}${path}`
-    : new URL(path, window.location.origin).toString();
+  return new URL(path, state.pcBaseUrl || window.location.origin).toString();
 }
 
 function webSocketUrl(path) {
-  if (state.nativeMode && state.pcBaseUrl) {
-    const base = new URL(state.pcBaseUrl);
-    const scheme = base.protocol === "https:" ? "wss:" : "ws:";
-    return `${scheme}//${base.host}${path}`;
-  }
-  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${scheme}//${window.location.host}${path}`;
+  const base = new URL(state.pcBaseUrl || window.location.origin);
+  const scheme = base.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${base.host}${path}`;
 }
 
 function normalizePcAddress(address) {
@@ -215,10 +225,38 @@ function normalizePcAddress(address) {
   return url.origin;
 }
 
-function storeLastPc(baseUrl, name) {
+function connectionProfileKeys(mode) {
+  return mode === "remote"
+    ? { url: REMOTE_PC_URL_KEY, name: REMOTE_PC_NAME_KEY }
+    : { url: LOCAL_PC_URL_KEY, name: LOCAL_PC_NAME_KEY };
+}
+
+function readConnectionProfile(mode) {
+  const keys = connectionProfileKeys(mode);
   try {
-    localStorage.setItem(LAST_PC_KEY, baseUrl);
-    localStorage.setItem(LAST_PC_NAME_KEY, name || new URL(baseUrl).hostname);
+    const storedUrl = localStorage.getItem(keys.url)
+      || (mode === "local" ? localStorage.getItem(LAST_PC_KEY) : null);
+    if (!storedUrl) return null;
+    const url = normalizePcAddress(storedUrl);
+    const name = localStorage.getItem(keys.name)
+      || (mode === "local" ? localStorage.getItem(LAST_PC_NAME_KEY) : null)
+      || new URL(url).hostname;
+    return { url, name };
+  } catch {
+    return null;
+  }
+}
+
+function storeConnectionProfile(mode, baseUrl, name) {
+  const keys = connectionProfileKeys(mode);
+  const pcName = name || new URL(baseUrl).hostname;
+  try {
+    localStorage.setItem(keys.url, baseUrl);
+    localStorage.setItem(keys.name, pcName);
+    if (mode === "local") {
+      localStorage.setItem(LAST_PC_KEY, baseUrl);
+      localStorage.setItem(LAST_PC_NAME_KEY, pcName);
+    }
   } catch {}
 }
 
@@ -284,12 +322,30 @@ function setConnectionStatus(status) {
 }
 
 function updateConnectionType() {
+  if (state.connectionMode === "remote") {
+    connectionType.textContent = "Tailscale";
+    return;
+  }
   let host = window.location.hostname.toLowerCase();
-  if (state.nativeMode && state.pcBaseUrl) {
+  if (state.pcBaseUrl) {
     try { host = new URL(state.pcBaseUrl).hostname.toLowerCase(); } catch {}
   }
   const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
   connectionType.textContent = isLoopback && state.nativeMode ? "USB-C / Yerel" : isLoopback ? "Yerel / USB" : "Wi-Fi";
+}
+
+function updateConnectionModeUi() {
+  const isRemote = state.connectionMode === "remote";
+  const hasSelectedPc = Boolean(state.pcBaseUrl);
+  for (const button of connectionModeButtons) {
+    const selected = button.dataset.connectionMode === state.connectionMode;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  }
+  pcPicker.hidden = isRemote || !state.nativeMode || hasSelectedPc;
+  remotePicker.hidden = !isRemote;
+  pairingForm.hidden = !hasSelectedPc;
+  pcChangeButton.hidden = !state.nativeMode || isRemote || !hasSelectedPc;
 }
 
 function showPairing(message = "") {
@@ -299,20 +355,25 @@ function showPairing(message = "") {
   stopScreenStream();
   appShell.hidden = true;
   pairingScreen.hidden = false;
-  const hasSelectedPc = state.nativeMode && Boolean(state.pcBaseUrl);
-  pcPicker.hidden = !state.nativeMode || hasSelectedPc;
-  pcChangeButton.hidden = !hasSelectedPc;
-  pairingForm.hidden = state.nativeMode && !hasSelectedPc;
-  pairingHeading.textContent = state.nativeMode && !hasSelectedPc ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
+  const hasSelectedPc = Boolean(state.pcBaseUrl);
+  updateConnectionModeUi();
+  pairingHeading.textContent = hasSelectedPc
+    ? "Cihaz Eşleştir"
+    : state.connectionMode === "remote" ? "Uzaktan Bağlan (Tailscale)" : state.nativeMode ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
   pairingDescription.textContent = hasSelectedPc
     ? `${state.selectedPcName || new URL(state.pcBaseUrl).hostname} bilgisayarına bağlanmak için 6 haneli eşleştirme kodunu girin.`
-    : state.nativeMode
-      ? "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin."
-      : "Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.";
+    : state.connectionMode === "remote"
+      ? "PC'nin Tailscale IP'sini veya MagicDNS adını girin. Varsayılan port 8000'dir."
+      : state.nativeMode
+        ? "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin."
+        : "Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.";
   setPairingMessage(message, message ? "error" : "");
+  if (state.connectionMode === "remote") remotePcStatus.textContent = message;
   pairingCode.value = "";
-  if (!state.nativeMode || hasSelectedPc) window.setTimeout(() => pairingCode.focus(), 0);
-  if (state.nativeMode && !hasSelectedPc && !pcList.childElementCount) void discoverPcs();
+  if (hasSelectedPc) window.setTimeout(() => pairingCode.focus(), 0);
+  if (state.nativeMode && !hasSelectedPc && state.connectionMode === "local" && !pcList.childElementCount) {
+    void discoverPcs();
+  }
 }
 
 function showPcPicker(message = "") {
@@ -322,13 +383,18 @@ function showPcPicker(message = "") {
   stopScreenStream();
   appShell.hidden = true;
   pairingScreen.hidden = false;
+  state.connectionMode = "local";
+  state.pcBaseUrl = null;
+  state.selectedPcName = "";
   pairingHeading.textContent = "PC Bul / Bağlan";
   pairingDescription.textContent = "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin.";
-  pcPicker.hidden = false;
-  pairingForm.hidden = true;
-  pcChangeButton.hidden = true;
+  updateConnectionModeUi();
   setPairingMessage(message, message ? "error" : "");
   void discoverPcs();
+}
+
+function openConnectionPicker() {
+  showPairing();
 }
 
 function showApp() {
@@ -342,14 +408,13 @@ function showApp() {
 function renderPcList() {
   const pcs = [...state.discoveredPcs];
   try {
-    const lastUrl = localStorage.getItem(LAST_PC_KEY);
-    const lastName = localStorage.getItem(LAST_PC_NAME_KEY);
+    const localProfile = readConnectionProfile("local");
     const knownUrls = pcs.map((pc) => {
       try { return normalizePcAddress(pc.url || `http://${pc.ip}:${pc.port || 8000}`); } catch { return null; }
     });
-    if (lastUrl && !knownUrls.includes(lastUrl)) {
-      const parsed = new URL(lastUrl);
-      pcs.push({ name: lastName || "Son bağlanılan bilgisayar", ip: parsed.hostname, port: Number(parsed.port || 8000), url: lastUrl });
+    if (localProfile && !knownUrls.includes(localProfile.url)) {
+      const parsed = new URL(localProfile.url);
+      pcs.push({ name: localProfile.name, ip: parsed.hostname, port: Number(parsed.port || 8000), url: localProfile.url });
     }
   } catch {}
 
@@ -364,7 +429,7 @@ function renderPcList() {
     const address = document.createElement("span");
     address.textContent = pc.url || `http://${pc.ip}:${pc.port || 8000}`;
     button.append(name, address);
-    button.addEventListener("click", () => void connectToPc(pc.url || address.textContent, pc.name || pc.ip));
+    button.addEventListener("click", () => void connectToPc(pc.url || address.textContent, pc.name || pc.ip, "local"));
     pcList.append(button);
   }
 }
@@ -393,20 +458,38 @@ async function discoverPcs() {
   }
 }
 
-async function connectToPc(address, name = "") {
+function connectionFailureMessage(mode = state.connectionMode) {
+  return mode === "remote"
+    ? "PC'ye ulaşılamadı. PC ve telefonda Tailscale'in açık olduğundan emin olun."
+    : "Sunucuya ulaşılamadı. Aynı ağa bağlı olduğunuzu kontrol edin.";
+}
+
+async function connectToPc(address, name = "", mode = state.connectionMode) {
+  state.connectionMode = mode === "remote" ? "remote" : "local";
+  restoreScreenProfileForMode();
   try {
     state.pcBaseUrl = normalizePcAddress(address);
   } catch (error) {
-    if (state.nativeMode && !pcPicker.hidden) pcPickerStatus.textContent = error.message;
+    if (state.connectionMode === "remote") remotePcStatus.textContent = error.message;
+    else if (state.nativeMode && !pcPicker.hidden) pcPickerStatus.textContent = error.message;
     else setPairingMessage(error.message, "error");
     return;
   }
   state.selectedPcName = name || new URL(state.pcBaseUrl).hostname;
-  storeLastPc(state.pcBaseUrl, state.selectedPcName);
-  const token = getDeviceToken();
+  storeConnectionProfile(state.connectionMode, state.pcBaseUrl, state.selectedPcName);
+  updateConnectionModeUi();
+  updateConnectionType();
+  if (state.connectionMode === "remote") {
+    remotePcAddress.value = state.pcBaseUrl;
+    remotePcStatus.textContent = "Uzak PC doğrulanıyor…";
+  }
+  const token = getDeviceToken(state.pcBaseUrl);
   if (token) {
-    if (!pcPicker.hidden) pcPickerStatus.textContent = "Kayıtlı bağlantı doğrulanıyor…";
-    else setPairingMessage("Kayıtlı bağlantı doğrulanıyor…", "info");
+    if (!pcPicker.hidden && state.connectionMode === "local") {
+      pcPickerStatus.textContent = "Kayıtlı bağlantı doğrulanıyor…";
+    } else {
+      setPairingMessage("Kayıtlı bağlantı doğrulanıyor…", "info");
+    }
     const valid = await validateToken(token);
     if (valid === true) {
       state.reconnectAttempts = 0;
@@ -414,9 +497,35 @@ async function connectToPc(address, name = "") {
       connectSocket();
       return;
     }
-    if (valid === false) removeDeviceToken();
+    if (valid === false) removeDeviceToken(state.pcBaseUrl);
+    if (valid === null) {
+      showPairing(connectionFailureMessage(state.connectionMode));
+      return;
+    }
   }
   showPairing(token ? "Önceki oturum doğrulanamadı. Yeni bir eşleştirme kodu girin." : "");
+  if (state.connectionMode === "remote") remotePcStatus.textContent = "Adres kaydedildi. Eşleştirme kodunu girin.";
+}
+
+function selectConnectionMode(mode) {
+  if (mode !== "local" && mode !== "remote") return;
+  state.connectionMode = mode;
+  restoreScreenProfileForMode();
+  const savedProfile = readConnectionProfile(mode);
+  if (savedProfile) {
+    if (mode === "remote") remotePcAddress.value = savedProfile.url;
+    void connectToPc(savedProfile.url, savedProfile.name, mode);
+    return;
+  }
+  state.pcBaseUrl = mode === "local" && !state.nativeMode ? window.location.origin : null;
+  state.selectedPcName = mode === "local" && !state.nativeMode ? window.location.hostname : "";
+  updateConnectionType();
+  if (mode === "local" && state.nativeMode) {
+    showPcPicker();
+    return;
+  }
+  if (mode === "remote") remotePcStatus.textContent = "Tailscale IP'sini veya MagicDNS adını girin.";
+  showPairing();
 }
 
 async function validateToken(token) {
@@ -466,13 +575,35 @@ function setScreenCursorEnabled(enabled, persist = false) {
   if (persist) writeScreenPreference(SCREEN_CURSOR_KEY, String(state.screenCursorEnabled));
 }
 
+function screenProfilePreferenceKey(mode = state.connectionMode) {
+  return `${SCREEN_PROFILE_KEY}:${mode}`;
+}
+
+function updateScreenQualityToggle() {
+  const isRemote = screenProfileSelect.value === "remote";
+  screenQualityLabel.textContent = isRemote ? "Uzak" : "Yerel";
+  screenQualityToggle.setAttribute("aria-pressed", String(isRemote));
+  screenQualityToggle.setAttribute(
+    "aria-label",
+    isRemote ? "Yerel görüntü kalitesine geç" : "Uzak görüntü kalitesine geç"
+  );
+}
+
+function restoreScreenProfileForMode() {
+  const modeProfile = readScreenPreference(screenProfilePreferenceKey());
+  const legacyProfile = state.connectionMode === "local" ? readScreenPreference(SCREEN_PROFILE_KEY) : null;
+  const savedProfile = modeProfile || legacyProfile;
+  const hasSavedProfile = [...screenProfileSelect.options].some((option) => option.value === savedProfile);
+  screenProfileSelect.value = hasSavedProfile
+    ? savedProfile
+    : state.connectionMode === "remote" ? "remote" : "local";
+  updateScreenQualityToggle();
+}
+
 function restoreScreenPreferences() {
   const monitorId = Number(readScreenPreference(SCREEN_MONITOR_KEY));
   if (Number.isSafeInteger(monitorId) && monitorId > 0) state.selectedMonitorId = monitorId;
-  const profile = readScreenPreference(SCREEN_PROFILE_KEY);
-  if ([...screenProfileSelect.options].some((option) => option.value === profile)) {
-    screenProfileSelect.value = profile;
-  }
+  restoreScreenProfileForMode();
   const cursorPreference = readScreenPreference(SCREEN_CURSOR_KEY);
   setScreenCursorEnabled(cursorPreference === null || cursorPreference !== "false");
 }
@@ -1977,9 +2108,15 @@ screenMonitorSelect.addEventListener("change", () => {
   void startScreenStream();
 });
 screenProfileSelect.addEventListener("change", () => {
-  writeScreenPreference(SCREEN_PROFILE_KEY, screenProfileSelect.value);
+  writeScreenPreference(screenProfilePreferenceKey(), screenProfileSelect.value);
+  if (state.connectionMode === "local") writeScreenPreference(SCREEN_PROFILE_KEY, screenProfileSelect.value);
+  updateScreenQualityToggle();
   stopScreenStream();
   void startScreenStream();
+});
+screenQualityToggle.addEventListener("click", () => {
+  screenProfileSelect.value = screenProfileSelect.value === "remote" ? "local" : "remote";
+  screenProfileSelect.dispatchEvent(new Event("change"));
 });
 screenCursorToggle.addEventListener("click", () => {
   setScreenCursorEnabled(!state.screenCursorEnabled, true);
@@ -2237,22 +2374,32 @@ pairingForm.addEventListener("submit", async (event) => {
     showApp();
     connectSocket();
   } catch {
-    setPairingMessage("Sunucuya ulaşılamadı. Aynı ağa bağlı olduğunuzu kontrol edin.");
+    const message = connectionFailureMessage(state.connectionMode);
+    setPairingMessage(message);
+    if (state.connectionMode === "remote") remotePcStatus.textContent = message;
   } finally {
     submitButton.disabled = false;
   }
 });
 
+for (const button of connectionModeButtons) {
+  button.addEventListener("click", () => selectConnectionMode(button.dataset.connectionMode));
+}
 pcDiscoverButton.addEventListener("click", () => void discoverPcs());
 pcManualForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  void connectToPc(pcAddress.value);
+  void connectToPc(pcAddress.value, "", "local");
+});
+remotePcForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void connectToPc(remotePcAddress.value, "", "remote");
 });
 pcChangeButton.addEventListener("click", () => {
   state.pcBaseUrl = null;
   state.selectedPcName = "";
   showPcPicker();
 });
+connectionOpenButton.addEventListener("click", () => openConnectionPicker());
 
 function setWakeToggle(enabled) {
   wakeToggle.setAttribute("aria-checked", String(enabled));
@@ -2403,6 +2550,7 @@ function activateTab(selectedTab) {
 
 async function initialize() {
   state.nativeMode = isNativeApp();
+  state.connectionMode = "local";
   updateConnectionType();
   restoreSensitivity();
   restoreScreenPreferences();
@@ -2410,41 +2558,45 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=18").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=19").catch(() => {});
   }
   if (state.nativeMode) {
-    try {
-      const lastPcUrl = localStorage.getItem(LAST_PC_KEY);
-      if (lastPcUrl) {
-        state.pcBaseUrl = normalizePcAddress(lastPcUrl);
-        state.selectedPcName = localStorage.getItem(LAST_PC_NAME_KEY) || new URL(state.pcBaseUrl).hostname;
-        const savedToken = getDeviceToken();
-        if (savedToken) {
-          const valid = await validateToken(savedToken);
-          if (valid === true) {
-            showApp();
-            connectSocket();
-            return;
-          }
-          if (valid === false) removeDeviceToken();
+    const localProfile = readConnectionProfile("local");
+    if (localProfile) {
+      state.pcBaseUrl = localProfile.url;
+      state.selectedPcName = localProfile.name;
+      const savedToken = getDeviceToken(state.pcBaseUrl);
+      if (savedToken) {
+        const valid = await validateToken(savedToken);
+        if (valid === true) {
+          showApp();
+          connectSocket();
+          return;
         }
+        if (valid === false) removeDeviceToken(state.pcBaseUrl);
       }
-    } catch {
-      state.pcBaseUrl = null;
-      state.selectedPcName = "";
     }
+    state.pcBaseUrl = null;
+    state.selectedPcName = "";
     showPcPicker();
     return;
   }
-  const token = getDeviceToken();
+  state.pcBaseUrl = window.location.origin;
+  state.selectedPcName = window.location.hostname;
+  storeConnectionProfile("local", state.pcBaseUrl, state.selectedPcName);
+  const token = getDeviceToken(state.pcBaseUrl);
   if (!token) {
     showPairing();
     return;
   }
   const valid = await validateToken(token);
   if (valid === false) {
-    removeDeviceToken();
+    removeDeviceToken(state.pcBaseUrl);
     showPairing("Kayıtlı cihaz yetkisi geçersiz. Sunucu terminalindeki kodla yeniden eşleştirin.");
+    return;
+  }
+  if (valid === null) {
+    showPairing(connectionFailureMessage("local"));
     return;
   }
   showApp();

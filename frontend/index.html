@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=18">
+    <link rel="stylesheet" href="/style.css?v=19">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -25,6 +25,10 @@
         <p class="eyebrow">PC KONTROL MERKEZİ</p>
         <h1 id="pairing-heading">Cihaz Eşleştir</h1>
         <p id="pairing-description" class="muted pairing-copy">Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.</p>
+        <div id="connection-mode-switch" class="connection-mode-switch" role="group" aria-label="Bağlantı yöntemi">
+          <button id="connection-local-button" class="connection-mode-button is-active" type="button" aria-pressed="true" data-connection-mode="local">Yerel Ağ</button>
+          <button id="connection-remote-button" class="connection-mode-button" type="button" aria-pressed="false" data-connection-mode="remote">Uzaktan Bağlan (Tailscale)</button>
+        </div>
         <section id="pc-picker" class="pc-picker" aria-labelledby="pc-picker-heading" hidden>
           <div class="pc-picker-heading"><strong id="pc-picker-heading">Yerel ağdaki bilgisayarlar</strong><button id="pc-discover" class="pc-discover-button" type="button">Yeniden tara</button></div>
           <p id="pc-picker-status" class="muted pc-picker-status" role="status" aria-live="polite">Ağ taranıyor…</p>
@@ -33,6 +37,14 @@
             <label for="pc-address">IP adresini elle gir</label>
             <div class="pc-manual-row"><input id="pc-address" name="address" type="text" inputmode="url" autocomplete="url" placeholder="192.168.1.25 veya 192.168.1.25:8000" required><button class="primary-button" type="submit">Bağlan</button></div>
           </form>
+        </section>
+        <section id="remote-picker" class="pc-picker remote-picker" aria-label="Tailscale bağlantısı" hidden>
+          <p class="muted remote-picker-copy">PC'de ve telefonda Tailscale açık olmalı. Tailscale IP'sini veya MagicDNS adını girin.</p>
+          <form id="remote-pc-form" class="pc-manual-form">
+            <label for="remote-pc-address">PC'nin Tailscale IP'si veya MagicDNS adı</label>
+            <div class="pc-manual-row"><input id="remote-pc-address" name="address" type="text" inputmode="url" autocomplete="url" placeholder="100.64.0.1 veya pc.tailnet.ts.net" required><button class="primary-button" type="submit">Bağlan</button></div>
+          </form>
+          <p id="remote-pc-status" class="muted pc-picker-status" role="status" aria-live="polite"></p>
         </section>
         <button id="pc-change-button" class="pc-change-button" type="button" hidden>Başka bilgisayar seç</button>
         <form id="pairing-form" class="pairing-form">
@@ -64,6 +76,10 @@
             <span id="wake-label">Ekranı açık tut</span>
             <button id="wake-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="wake-label" title="Ekranı açık tut"><span class="switch-thumb"></span></button>
           </div>
+          <button id="connection-open-button" class="icon-button connection-open-button" type="button" title="Bağlantı profili seç">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="6" cy="12" r="2.2" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="6" r="2.2" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/><path d="m8 11 7.8-4m-7.8 6 7.8 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <span class="sr-only">Bağlantı profili seç</span>
+          </button>
           <button id="logout-button" class="logout-button" type="button" aria-label="Cihazın yetkisini kaldır ve çıkış yap" title="Yetkiyi kaldır ve çıkış yap">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m9-8h5a3 3 0 013 3v10a3 3 0 01-3 3h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
             <span>Çıkış</span>
@@ -165,11 +181,12 @@
               <select id="screen-monitor-select" aria-label="Monitör seç" disabled><option value="">Monitörler yükleniyor…</option></select>
               <button id="screen-monitor-refresh" class="screen-icon-button" type="button" aria-label="Monitör listesini yenile" title="Monitörleri yenile"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 9a7 7 0 0112-2L20 12M4 12l2.5 5a7 7 0 0012-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
               <label class="sr-only" for="screen-profile-select">Yayın kalitesi</label>
-              <select id="screen-profile-select" aria-label="Yayın kalitesi"><option value="smooth">Akıcı · 720p / 30 FPS</option><option value="balanced" selected>Dengeli · 720p / 15 FPS</option><option value="text">Net metin · 1080p / 15 FPS</option><option value="ultra_1080p30">1080p / 30 FPS (Yüksek)</option><option value="saver">Tasarruf · 540p / 10 FPS</option></select>
+              <select id="screen-profile-select" aria-label="Yayın kalitesi"><option value="local" selected>Yerel · 1080p / 30 FPS</option><option value="remote">Uzak · 720p / 15 FPS (Düşük Veri)</option><option value="smooth">Akıcı · 720p / 30 FPS</option><option value="balanced">Dengeli · 720p / 15 FPS</option><option value="text">Net metin · 1080p / 15 FPS</option><option value="ultra_1080p30">1080p / 30 FPS (Yüksek)</option><option value="saver">Tasarruf · 540p / 10 FPS</option></select>
             </div>
             <div class="screen-tools">
               <div class="screen-primary-tools">
                 <button id="screen-control-toggle" class="screen-lock-button" type="button" aria-pressed="false" aria-label="Sadece izleme kilidi açık"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 018 0v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Sadece izle</span></button>
+                <button id="screen-quality-toggle" class="screen-quality-button" type="button" aria-pressed="false" aria-label="Uzak görüntü kalitesine geç" title="Yerel / Uzak görüntü kalitesi"><span id="screen-quality-label">Yerel</span></button>
                 <button id="screen-cursor-toggle" class="screen-cursor-button" type="button" aria-pressed="true" aria-label="Fare imleci yayında gösteriliyor" title="Fare imlecini gizle"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 3l13 11-6 .8 3.3 5.2-2.5 1.5-3.2-5.3L6 21 5 3z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>İmleç</span></button>
                 <button id="screen-side-mode" class="screen-side-mode-button" type="button" aria-label="Yan ekran modu: yatay tam ekran ve sadece izle" title="Yan ekran modu"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 21h8m-4-3v3m-4-9h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Yan ekran</span></button>
               </div>
@@ -264,6 +281,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=18" defer></script>
+    <script src="/app.js?v=19" defer></script>
   </body>
 </html>

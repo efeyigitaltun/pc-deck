@@ -191,6 +191,8 @@ class ScreenCaptureTests(unittest.TestCase):
             "text": ((1920, 1080), 15, 75, (1920, 1080)),
             "saver": ((960, 540), 10, 45, (960, 540)),
             "ultra_1080p30": ((3840, 1080), 30, 70, (1920, 1080)),
+            "local": ((1920, 1080), 30, 75, (1920, 1080)),
+            "remote": ((1280, 720), 15, 55, (1280, 720)),
         }
         self.assertEqual(set(PROFILES), set(expected))
 

@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
 import threading
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend import main
+from backend import discovery, main
 from backend.discovery import (
     APP_VERSION,
     SERVICE_NAME,
@@ -22,6 +24,55 @@ from backend.discovery import (
 
 
 class DiscoveryServiceTests(unittest.TestCase):
+    def test_tailscale_ip_uses_only_cgnat_range_addresses(self) -> None:
+        resolver = getattr(discovery, "get_tailscale_ip", None)
+        self.assertTrue(callable(resolver), "get_tailscale_ip must be provided")
+        if not callable(resolver):
+            return
+        records = [
+            (socket.AF_INET, socket.SOCK_DGRAM, 0, "", (address, 0))
+            for address in ("192.168.1.40", "100.128.0.1", "100.63.255.255", "100.64.0.1")
+        ]
+        with patch("backend.discovery.socket.getaddrinfo", return_value=records):
+            self.assertEqual(resolver(), "100.64.0.1")
+
+    def test_tailscale_ip_finds_address_from_named_windows_adapter(self) -> None:
+        resolver = getattr(discovery, "get_tailscale_ip", None)
+        self.assertTrue(callable(resolver), "get_tailscale_ip must be provided")
+        if not callable(resolver):
+            return
+        output = """Windows IP Configuration
+
+Ethernet adapter Ethernet:
+   IPv4 Address. . . . . . . . . . . : 192.168.1.40
+
+Unknown adapter Tailscale:
+   IPv4 Address. . . . . . . . . . . : 100.100.10.8
+"""
+        records = [(socket.AF_INET, socket.SOCK_DGRAM, 0, "", ("192.168.1.40", 0))]
+        with (
+            patch("backend.discovery.socket.getaddrinfo", return_value=records),
+            patch("backend.discovery.os.name", "nt"),
+            patch("backend.discovery.subprocess.run", return_value=SimpleNamespace(stdout=output)),
+        ):
+            self.assertEqual(resolver(), "100.100.10.8")
+
+    def test_tailscale_ip_is_none_without_a_tailscale_address(self) -> None:
+        resolver = getattr(discovery, "get_tailscale_ip", None)
+        self.assertTrue(callable(resolver), "get_tailscale_ip must be provided")
+        if not callable(resolver):
+            return
+        output = """Ethernet adapter Ethernet:
+   IPv4 Address. . . . . . . . . . . : 192.168.1.40
+"""
+        records = [(socket.AF_INET, socket.SOCK_DGRAM, 0, "", ("192.168.1.40", 0))]
+        with (
+            patch("backend.discovery.socket.getaddrinfo", return_value=records),
+            patch("backend.discovery.os.name", "nt"),
+            patch("backend.discovery.subprocess.run", return_value=SimpleNamespace(stdout=output)),
+        ):
+            self.assertIsNone(resolver())
+
     def test_payload_has_stable_service_fields(self) -> None:
         payload = build_discovery_payload(
             message_type="announce",
@@ -175,6 +226,24 @@ class DiscoveryLifespanTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("http://localhost", cors_middleware.kwargs["allow_origins"])
         self.assertIn("Authorization", cors_middleware.kwargs["allow_headers"])
+
+    async def test_private_network_and_magicdns_origins_can_use_remote_api(self) -> None:
+        cors_middleware = next(
+            middleware for middleware in main.app.user_middleware if middleware.cls is CORSMiddleware
+        )
+        origin_pattern = cors_middleware.kwargs.get("allow_origin_regex")
+        self.assertIsNotNone(origin_pattern)
+        if not isinstance(origin_pattern, str):
+            return
+        allowed = re.compile(origin_pattern)
+        for origin in (
+            "http://192.168.1.40:8000",
+            "http://100.100.10.8:8000",
+            "http://pc.tailnet.ts.net:8000",
+        ):
+            with self.subTest(origin=origin):
+                self.assertRegex(origin, allowed)
+        self.assertNotRegex("https://attacker.example", allowed)
 
     async def test_fastapi_lifespan_starts_and_stops_discovery(self) -> None:
         class FakeTimerManager:

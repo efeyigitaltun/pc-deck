@@ -42,6 +42,8 @@ PROFILES: dict[str, ScreenProfile] = {
     "balanced": ScreenProfile(max_width=1280, max_height=720, fps=15, jpeg_quality=60),
     "text": ScreenProfile(max_width=1920, max_height=1080, fps=15, jpeg_quality=75),
     "ultra_1080p30": ScreenProfile(max_width=3840, max_height=1080, fps=30, jpeg_quality=70),
+    "local": ScreenProfile(max_width=1920, max_height=1080, fps=30, jpeg_quality=75),
+    "remote": ScreenProfile(max_width=1280, max_height=720, fps=15, jpeg_quality=55),
     "saver": ScreenProfile(max_width=960, max_height=540, fps=10, jpeg_quality=45),
 }
 

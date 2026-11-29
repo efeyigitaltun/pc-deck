@@ -160,11 +160,13 @@ button:disabled { opacity: .54; cursor: wait; }
 .screen-lock-button { display: flex; min-width: 0; min-height: 44px; flex: 1 1 auto; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; border: 1px solid rgba(137,152,255,.3); border-radius: 12px; color: #d4d9ff; background: rgba(111,125,225,.12); font-size: 11px; font-weight: 750; white-space: nowrap; cursor: pointer; }
 .screen-lock-button svg { width: 17px; height: 17px; flex: 0 0 auto; }
 .screen-lock-button[aria-pressed="true"] { border-color: rgba(91,224,187,.4); color: #caffef; background: rgba(37,126,104,.2); }
-.screen-cursor-button, .screen-side-mode-button { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; border: 1px solid var(--border); border-radius: 12px; color: #c5cad6; background: #1a1c21; font-size: 10px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.screen-cursor-button, .screen-side-mode-button, .screen-quality-button { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; border: 1px solid var(--border); border-radius: 12px; color: #c5cad6; background: #1a1c21; font-size: 10px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .screen-cursor-button svg, .screen-side-mode-button svg { width: 17px; height: 17px; flex: 0 0 auto; }
 .screen-cursor-button[aria-pressed="true"] { border-color: rgba(91,224,187,.34); color: #caffef; background: rgba(37,126,104,.15); }
 .screen-side-mode-button { color: #d8dcff; background: rgba(111,125,225,.12); }
-.screen-side-mode-button:active, .screen-cursor-button:active { transform: scale(.96); }
+.screen-quality-button { color: #d8dcff; background: rgba(111,125,225,.12); }
+.screen-quality-button[aria-pressed="true"] { border-color: rgba(91,224,187,.34); color: #caffef; background: rgba(37,126,104,.15); }
+.screen-side-mode-button:active, .screen-quality-button:active, .screen-cursor-button:active { transform: scale(.96); }
 .screen-zoom-button { min-width: 44px; min-height: 44px; padding: 0 9px; border: 1px solid var(--border); border-radius: 12px; color: #d8dced; background: #1a1c21; font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; cursor: pointer; }
 .screen-metrics { display: flex; min-height: 40px; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; border: 1px solid rgba(255,255,255,.07); border-radius: 11px; color: #9ca4b3; background: rgba(24,26,30,.75); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .screen-fps, .screen-latency { color: #aeb6c5; }
@@ -400,6 +402,10 @@ button:disabled { opacity: .54; cursor: wait; }
 .pairing-card > .eyebrow { text-align: center; }
 .pairing-card h1 { margin: 0 0 9px; font-size: 27px; text-align: center; }
 .pairing-copy { margin: 0 auto 21px; font-size: 13px; line-height: 1.65; text-align: center; }
+.connection-mode-switch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 0 0 15px; }
+.connection-mode-button { min-height: 46px; padding: 0 10px; border: 1px solid var(--border); border-radius: 12px; color: #c6cbd5; background: #17191e; font-size: 11px; font-weight: 750; cursor: pointer; }
+.connection-mode-button[aria-pressed="true"] { border-color: rgba(137,152,255,.52); color: #e1e4ff; background: rgba(111,125,225,.17); }
+.remote-picker-copy { margin: 0; font-size: 11px; line-height: 1.5; }
 .pairing-form { display: grid; gap: 10px; }
 .pairing-form label, .pc-manual-form label { color: #c6cbd5; font-size: 12px; font-weight: 700; }
 .pairing-form input { min-height: 54px; padding: 0 14px; border: 1px solid #3a3d45; border-radius: 14px; color: var(--text); background: #0e0f12; font-size: 23px; font-variant-numeric: tabular-nums; letter-spacing: .28em; text-align: center; }
@@ -465,7 +471,7 @@ button:disabled { opacity: .54; cursor: wait; }
   .nav-tab span { font-size: 9px; }
   .live-panel { gap: 6px; }
   .screen-toolbar { gap: 5px; }
-  .screen-selectors select, .screen-icon-button, .screen-lock-button, .screen-cursor-button, .screen-side-mode-button, .screen-zoom-button, .screen-metrics { min-height: 35px; }
+  .screen-selectors select, .screen-icon-button, .screen-lock-button, .screen-cursor-button, .screen-side-mode-button, .screen-quality-button, .screen-zoom-button, .screen-metrics { min-height: 35px; }
   .screen-viewport { min-height: 100px; }
   .screen-placeholder { gap: 5px; padding: 10px; }
   .screen-placeholder svg { width: 30px; height: 30px; }

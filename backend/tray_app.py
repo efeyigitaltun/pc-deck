@@ -17,7 +17,7 @@ import uvicorn
 from PIL import Image, ImageDraw
 
 from backend.auth import auth_manager
-from backend.discovery import get_local_ipv4
+from backend.discovery import get_local_ipv4, get_tailscale_ip
 from backend.main import app
 
 HOST = "0.0.0.0"
@@ -48,6 +48,18 @@ def create_uvicorn_config() -> uvicorn.Config:
 def service_url() -> str:
     """Return the shared local IPv4 URL used by LAN discovery."""
     return f"http://{get_local_ipv4()}:{PORT}"
+
+
+def tailscale_service_url() -> str | None:
+    """Return the remote service URL when a Tailscale IPv4 address is active."""
+    address = get_tailscale_ip()
+    return f"http://{address}:{PORT}" if address else None
+
+
+def tailscale_status_text(_: Any | None = None) -> str:
+    """Build the tray's current Tailscale status label."""
+    url = tailscale_service_url()
+    return f"Uzak Ağ (Tailscale): {url or 'Bağlı değil'}"
 
 
 def create_tray_image() -> Image.Image:
@@ -123,6 +135,19 @@ def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
     def open_browser(_: pystray.Icon, __: pystray.MenuItem) -> None:
         webbrowser.open(url)
 
+    def copy_tailscale_address(icon: pystray.Icon, _: pystray.MenuItem) -> None:
+        target = tailscale_service_url()
+        if target is None:
+            icon.notify("Tailscale bağlı değil.", "PC Kontrol Merkezi")
+            return
+        try:
+            copy_to_windows_clipboard(target)
+        except OSError:
+            logger.exception("Tailscale adresi panoya kopyalanamadı")
+            icon.notify("Tailscale adresi panoya kopyalanamadı.", "PC Kontrol Merkezi")
+            return
+        icon.notify("Tailscale adresi panoya kopyalandı.", "PC Kontrol Merkezi")
+
     def copy_pairing_code(icon: pystray.Icon, _: pystray.MenuItem) -> None:
         code = auth_manager.pairing_code
         if code is None:
@@ -142,12 +167,18 @@ def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
 
     return pystray.Menu(
         pystray.MenuItem(status_text, lambda *_: None, enabled=False),
+        pystray.MenuItem(tailscale_status_text, lambda *_: None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Tarayıcıda Aç", open_browser),
         pystray.MenuItem(
             "Eşleştirme Kodunu Kopyala",
             copy_pairing_code,
             enabled=lambda _: auth_manager.pairing_code is not None,
+        ),
+        pystray.MenuItem(
+            "Tailscale Adresini Kopyala",
+            copy_tailscale_address,
+            enabled=lambda _: tailscale_service_url() is not None,
         ),
         pystray.MenuItem("Çıkış", exit_application),
     )

@@ -5,7 +5,10 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import os
+import re
 import socket
+import subprocess
 import threading
 from collections.abc import Callable
 
@@ -19,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 
 _VIRTUAL_IPV4_NETWORK = ipaddress.ip_network("172.16.0.0/12")
+_TAILSCALE_IPV4_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_IPV4_ADDRESS_PATTERN = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 
 
 def _ipv4_priority(address: str) -> int:
@@ -42,6 +47,55 @@ def _ipv4_priority(address: str) -> int:
     if parsed.is_private:
         return 2
     return 1
+
+
+def _is_tailscale_ipv4(address: str) -> bool:
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return parsed.version == 4 and parsed in _TAILSCALE_IPV4_NETWORK
+
+
+def _tailscale_adapter_address(output: str) -> str | None:
+    in_tailscale_adapter = False
+    for line in output.splitlines():
+        if line and not line[0].isspace() and line.rstrip().endswith(":"):
+            in_tailscale_adapter = "tailscale" in line.casefold()
+        if not in_tailscale_adapter:
+            continue
+        for address in _IPV4_ADDRESS_PATTERN.findall(line):
+            if _is_tailscale_ipv4(address):
+                return address
+    return None
+
+
+def get_tailscale_ip() -> str | None:
+    """Return this PC's Tailscale IPv4 address without changing LAN selection."""
+    try:
+        records = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        records = []
+    for result in records:
+        address = result[4][0]
+        if isinstance(address, str) and _is_tailscale_ipv4(address):
+            return address
+
+    if os.name != "nt":
+        return None
+    try:
+        result = subprocess.run(
+            ["ipconfig", "/all"],
+            capture_output=True,
+            check=False,
+            encoding="mbcs",
+            errors="replace",
+            text=True,
+            timeout=2.0,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return _tailscale_adapter_address(result.stdout)
 
 
 def get_local_ipv4() -> str:

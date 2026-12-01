@@ -83,6 +83,7 @@ button:disabled { opacity: .54; cursor: wait; }
 .connection-dot.is-connecting { color: #e6b355; background: #e6b355; }
 .connection-dot.is-disconnected { color: #fa6274; background: #fa6274; }
 .connection-state { flex: 1; }
+.connection-cancel-button { min-height: 28px; flex: 0 0 auto; padding: 0 8px; border: 1px solid rgba(137,152,255,.28); border-radius: 8px; color: #d8dcff; background: rgba(111,125,225,.12); font-size: 9px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .latency { display: flex; align-items: center; gap: 4px; color: #8f96a2; font-variant-numeric: tabular-nums; }
 .latency svg { width: 16px; height: 16px; }
 
@@ -423,6 +424,13 @@ button:disabled { opacity: .54; cursor: wait; }
 .pairing-form label, .pc-manual-form label { color: #c6cbd5; font-size: 12px; font-weight: 700; }
 .pairing-form input { min-height: 54px; padding: 0 14px; border: 1px solid #3a3d45; border-radius: 14px; color: var(--text); background: #0e0f12; font-size: 23px; font-variant-numeric: tabular-nums; letter-spacing: .28em; text-align: center; }
 .pairing-form .primary-button { min-height: 50px; margin-top: 3px; }
+.email-code-button { min-height: 42px; margin-top: 3px; padding: 0 12px; border: 1px solid rgba(91,224,187,.34); border-radius: 11px; color: #caffef; background: rgba(37,126,104,.16); font-size: 11px; font-weight: 750; cursor: pointer; }
+.email-code-button:disabled { cursor: wait; }
+.email-send-status { min-height: 14px; margin: 0; font-size: 10px; line-height: 1.4; text-align: center; }
+.email-send-status[data-kind="error"] { color: #ff8997; }
+.email-send-status[data-kind="success"] { color: #69dcb4; }
+.pairing-card > .connection-cancel-button { width: 100%; min-height: 40px; margin-top: 9px; }
+.alternate-profile-button { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 12px; border: 1px solid rgba(137,152,255,.42); border-radius: 11px; color: #e0e3ff; background: rgba(111,125,225,.16); font-size: 11px; font-weight: 750; cursor: pointer; }
 .pc-picker { display: grid; gap: 10px; margin: 18px 0 12px; text-align: left; }
 .pc-picker-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; color: #d9dce4; font-size: 12px; }
 .pc-discover-button, .pc-change-button { min-height: 38px; padding: 0 11px; border: 1px solid var(--border); border-radius: 10px; color: #d9dce4; background: #22252b; font-size: 11px; font-weight: 700; cursor: pointer; }
@@ -438,6 +446,12 @@ button:disabled { opacity: .54; cursor: wait; }
 .pc-manual-row input { min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #3a3d45; border-radius: 11px; color: var(--text); background: #0e0f12; font-size: 11px; }
 .pc-manual-row .primary-button { min-height: 44px; padding: 0 12px; font-size: 11px; }
 .pc-change-button { width: 100%; margin-top: 14px; }
+
+@media (max-width: 390px) {
+  .connection-bar { gap: 5px; margin-right: 9px; margin-left: 9px; padding-right: 7px; padding-left: 7px; font-size: 9px; }
+  .connection-cancel-button { padding: 0 6px; font-size: 8px; }
+  .latency { gap: 2px; }
+}
 
 @media (orientation: landscape) and (min-width: 560px) {
   .deck-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }

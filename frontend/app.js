@@ -2,6 +2,7 @@ const TOKEN_KEY = "pc-kontrol-device-token";
 const DEVICE_NAME_KEY = "pc-kontrol-device-name";
 const LAST_PC_KEY = "pc-kontrol-last-pc-url";
 const LAST_PC_NAME_KEY = "pc-kontrol-last-pc-name";
+const LAST_CONNECTION_MODE_KEY = "pc-kontrol-last-connection-mode";
 const LOCAL_PC_URL_KEY = "pc-kontrol-local-pc-url";
 const LOCAL_PC_NAME_KEY = "pc-kontrol-local-pc-name";
 const REMOTE_PC_URL_KEY = "pc-kontrol-remote-pc-url";
@@ -15,6 +16,8 @@ const SCREEN_PROFILE_KEY = "pc-kontrol-screen-profile";
 const SCREEN_CURSOR_KEY = "pc-kontrol-screen-cursor";
 const SCREEN_FIT_KEY = "pc-kontrol-screen-fit";
 const DEFAULT_SENSITIVITY = 2.0;
+const FETCH_TIMEOUT_MS = 3500;
+const WEBSOCKET_CONNECT_TIMEOUT_MS = 4000;
 
 const pairingScreen = document.querySelector("#pairing-screen");
 const appShell = document.querySelector("#app-shell");
@@ -30,6 +33,10 @@ const remotePicker = document.querySelector("#remote-picker");
 const remotePcForm = document.querySelector("#remote-pc-form");
 const remotePcAddress = document.querySelector("#remote-pc-address");
 const remotePcStatus = document.querySelector("#remote-pc-status");
+const emailCodeSendButton = document.querySelector("#email-code-send");
+const emailSendStatus = document.querySelector("#email-send-status");
+const pairingCancelButton = document.querySelector("#pairing-cancel-button");
+const alternateProfileButton = document.querySelector("#alternate-profile-button");
 const pcDiscoverButton = document.querySelector("#pc-discover");
 const pcPickerStatus = document.querySelector("#pc-picker-status");
 const pcList = document.querySelector("#pc-list");
@@ -39,6 +46,7 @@ const pcChangeButton = document.querySelector("#pc-change-button");
 const connectionType = document.querySelector("#connection-type");
 const connectionDot = document.querySelector("#connection-dot");
 const connectionState = document.querySelector("#connection-state");
+const connectionCancelButton = document.querySelector("#connection-cancel-button");
 const latencyValue = document.querySelector("#latency-value");
 const wakeToggle = document.querySelector("#wake-toggle");
 const logoutButton = document.querySelector("#logout-button");
@@ -116,6 +124,20 @@ let liveKeyRepeatClickButton = null;
 
 const state = {
   socket: null,
+  socketConnectTimer: null,
+  screenConnectTimer: null,
+  pendingFetches: new Map(),
+  profileGeneration: 0,
+  connectionAttemptPending: false,
+  resumeProfileOnOnline: false,
+  showAlternateProfileShortcut: false,
+  emailConfigured: false,
+  emailBusy: false,
+  emailCooldownUntil: 0,
+  emailCountdownTimer: null,
+  emailRecipientMasked: "",
+  emailStatusMessage: "",
+  emailStatusKind: "",
   heartbeatTimer: null,
   reconnectTimer: null,
   stableTimer: null,
@@ -249,8 +271,31 @@ function removeDeviceToken(baseUrl = state.pcBaseUrl) {
   try { localStorage.removeItem(tokenStorageKey(baseUrl)); } catch {}
 }
 
-function apiUrl(path) {
-  return new URL(path, state.pcBaseUrl || window.location.origin).toString();
+function apiUrl(path, baseUrl = state.pcBaseUrl) {
+  return new URL(path, baseUrl || window.location.origin).toString();
+}
+
+function fetchWithTimeout(resource, options = {}) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => {
+    state.pendingFetches.delete(controller);
+    controller.abort();
+  }, FETCH_TIMEOUT_MS);
+  state.pendingFetches.set(controller, timeoutId);
+  // Keep the controller registered so a profile change can abort a body still being read.
+  return fetch(resource, { ...options, signal: controller.signal }).catch((error) => {
+    window.clearTimeout(timeoutId);
+    state.pendingFetches.delete(controller);
+    throw error;
+  });
+}
+
+function abortPendingFetches() {
+  for (const [controller, timeoutId] of state.pendingFetches) {
+    window.clearTimeout(timeoutId);
+    controller.abort();
+  }
+  state.pendingFetches.clear();
 }
 
 function webSocketUrl(path) {
@@ -295,10 +340,15 @@ function readConnectionProfile(mode) {
   }
 }
 
+function readLastConnectionMode() {
+  try { return localStorage.getItem(LAST_CONNECTION_MODE_KEY) === "remote" ? "remote" : "local"; } catch { return "local"; }
+}
+
 function storeConnectionProfile(mode, baseUrl, name) {
   const keys = connectionProfileKeys(mode);
   const pcName = name || new URL(baseUrl).hostname;
   try {
+    localStorage.setItem(LAST_CONNECTION_MODE_KEY, mode);
     localStorage.setItem(keys.url, baseUrl);
     localStorage.setItem(keys.name, pcName);
     if (mode === "local") {
@@ -369,6 +419,36 @@ function setConnectionStatus(status) {
   connectionDot.classList.add(current.className);
 }
 
+function setConnectionAttemptPending(pending) {
+  state.connectionAttemptPending = Boolean(pending);
+  pairingCancelButton.hidden = !state.connectionAttemptPending || pairingScreen.hidden;
+  connectionCancelButton.hidden = !state.connectionAttemptPending || !state.appActive;
+}
+
+function cancelProfileNetworkWork() {
+  state.profileGeneration += 1;
+  abortPendingFetches();
+  window.clearTimeout(state.reconnectTimer);
+  window.clearTimeout(state.stableTimer);
+  state.reconnectTimer = null;
+  state.stableTimer = null;
+  stopSocket();
+  stopScreenStream();
+  stopVirtualDisplayStatusPolling();
+  state.screenMonitors = [];
+  state.selectedMonitorId = null;
+  state.virtualDisplayStatus = null;
+  state.virtualDisplayBusy = false;
+  state.virtualDisplayMonitorId = null;
+  pcDiscoverButton.disabled = false;
+  screenMonitorSelect.replaceChildren(new Option("Monitörler yükleniyor…", ""));
+  screenMonitorSelect.disabled = true;
+  virtualDisplayLabel.textContent = "3. Ekran · Durum alınıyor…";
+  virtualDisplayToggle.disabled = true;
+  setConnectionAttemptPending(false);
+  return state.profileGeneration;
+}
+
 function updateConnectionType() {
   if (state.connectionMode === "remote") {
     connectionType.textContent = "Tailscale";
@@ -396,11 +476,136 @@ function updateConnectionModeUi() {
   pcChangeButton.hidden = !state.nativeMode || isRemote || !hasSelectedPc;
 }
 
+function updateAlternateProfileButton() {
+  const alternateMode = state.connectionMode === "remote" ? "local" : "remote";
+  const profile = readConnectionProfile(alternateMode);
+  alternateProfileButton.hidden = !state.showAlternateProfileShortcut || !profile;
+  alternateProfileButton.dataset.mode = alternateMode;
+  alternateProfileButton.textContent = alternateMode === "remote"
+    ? "Uzaktan Bağlan (Tailscale) ile Dene"
+    : "Yerel Ağ Profili ile Dene";
+}
+
+function hideEmailControls() {
+  state.emailConfigured = false;
+  state.emailBusy = false;
+  state.emailRecipientMasked = "";
+  state.emailStatusMessage = "";
+  state.emailStatusKind = "";
+  state.emailCooldownUntil = 0;
+  emailCodeSendButton.hidden = true;
+  emailCodeSendButton.disabled = false;
+  emailCodeSendButton.textContent = "Kodu E-postama Gönder";
+  emailSendStatus.hidden = true;
+  emailSendStatus.textContent = "";
+  window.clearInterval(state.emailCountdownTimer);
+  state.emailCountdownTimer = null;
+}
+
+function renderEmailControls() {
+  const remaining = Math.max(0, Math.ceil((state.emailCooldownUntil - Date.now()) / 1000));
+  emailCodeSendButton.hidden = !state.emailConfigured;
+  emailCodeSendButton.disabled = state.emailBusy || remaining > 0;
+  emailCodeSendButton.textContent = state.emailBusy
+    ? "Gönderiliyor…"
+    : remaining > 0 ? `Kodu E-postama Gönder · ${remaining} sn` : "Kodu E-postama Gönder";
+  const message = [state.emailStatusMessage, remaining > 0 ? `Yeniden gönderim ${remaining} sn sonra.` : ""]
+    .filter(Boolean)
+    .join(" ");
+  emailSendStatus.textContent = message;
+  emailSendStatus.dataset.kind = state.emailStatusKind;
+  emailSendStatus.hidden = !message || !state.emailConfigured;
+  if (remaining === 0 && state.emailCountdownTimer !== null) {
+    window.clearInterval(state.emailCountdownTimer);
+    state.emailCountdownTimer = null;
+  }
+}
+
+function startEmailCountdown() {
+  window.clearInterval(state.emailCountdownTimer);
+  state.emailCountdownTimer = window.setInterval(renderEmailControls, 1000);
+  renderEmailControls();
+}
+
+async function refreshEmailStatus() {
+  const baseUrl = state.pcBaseUrl;
+  const generation = state.profileGeneration;
+  if (!baseUrl) {
+    hideEmailControls();
+    return;
+  }
+  try {
+    const response = await fetchWithTimeout(apiUrl("/api/auth/email-status", baseUrl), { cache: "no-store" });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (!response.ok) throw new Error("E-posta ayarları alınamadı.");
+    const status = await response.json();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (status.configured !== true) {
+      hideEmailControls();
+      return;
+    }
+    state.emailConfigured = true;
+    state.emailRecipientMasked = typeof status.recipient_masked === "string" ? status.recipient_masked : "";
+    state.emailCooldownUntil = Date.now() + Math.max(0, Number(status.remaining_seconds) || 0) * 1000;
+    state.emailStatusMessage = state.emailRecipientMasked
+      ? `Kayıtlı alıcı: ${state.emailRecipientMasked}.`
+      : "Kod bilgisayarda kayıtlı e-posta adresine gönderilir.";
+    state.emailStatusKind = "";
+    if (state.emailCooldownUntil > Date.now()) startEmailCountdown();
+    else renderEmailControls();
+  } catch {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) hideEmailControls();
+  }
+}
+
+async function sendPairingCodeEmail() {
+  if (!state.emailConfigured || !state.pcBaseUrl || state.emailBusy) return;
+  const baseUrl = state.pcBaseUrl;
+  const generation = state.profileGeneration;
+  state.emailBusy = true;
+  state.emailStatusMessage = "E-posta gönderiliyor…";
+  state.emailStatusKind = "";
+  renderEmailControls();
+  try {
+    const response = await fetchWithTimeout(apiUrl("/api/auth/send-code-email", baseUrl), {
+      method: "POST",
+      cache: "no-store",
+    });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (response.status === 429) {
+      const retryAfter = Math.max(1, Number(response.headers.get("Retry-After")) || 60);
+      state.emailCooldownUntil = Date.now() + retryAfter * 1000;
+      state.emailStatusMessage = "E-posta kısa süre önce gönderildi.";
+      state.emailStatusKind = "error";
+      startEmailCountdown();
+      return;
+    }
+    if (!response.ok) throw new Error(await readError(response, "E-posta gönderilemedi."));
+    const result = await response.json();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    const cooldown = Math.max(1, Number(result.cooldown_seconds) || 60);
+    state.emailCooldownUntil = Date.now() + cooldown * 1000;
+    state.emailStatusMessage = "Kod e-postanıza gönderildi.";
+    state.emailStatusKind = "success";
+    startEmailCountdown();
+  } catch (error) {
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    state.emailStatusMessage = error.message || "E-posta gönderilemedi. Bağlantıyı ve SMTP ayarlarını kontrol edin.";
+    state.emailStatusKind = "error";
+  } finally {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      state.emailBusy = false;
+      renderEmailControls();
+    }
+  }
+}
+
 function showPairing(message = "") {
+  cancelProfileNetworkWork();
   state.appActive = false;
+  state.resumeProfileOnOnline = false;
+  state.showAlternateProfileShortcut = false;
   void exitLandscapeFullscreen();
-  stopSocket();
-  stopScreenStream();
   appShell.hidden = true;
   pairingScreen.hidden = false;
   const hasSelectedPc = Boolean(state.pcBaseUrl);
@@ -418,31 +623,83 @@ function showPairing(message = "") {
   setPairingMessage(message, message ? "error" : "");
   if (state.connectionMode === "remote") remotePcStatus.textContent = message;
   pairingCode.value = "";
-  if (hasSelectedPc) window.setTimeout(() => pairingCode.focus(), 0);
+  updateAlternateProfileButton();
+  if (hasSelectedPc) {
+    window.setTimeout(() => pairingCode.focus(), 0);
+    void refreshEmailStatus();
+  } else {
+    hideEmailControls();
+  }
   if (state.nativeMode && !hasSelectedPc && state.connectionMode === "local" && !pcList.childElementCount) {
     void discoverPcs();
   }
 }
 
-function showPcPicker(message = "") {
+function showConnectionPicker(message = "", mode = state.connectionMode, options = {}) {
+  cancelProfileNetworkWork();
   state.appActive = false;
-  void exitLandscapeFullscreen();
-  stopSocket();
-  stopScreenStream();
-  appShell.hidden = true;
-  pairingScreen.hidden = false;
-  state.connectionMode = "local";
+  state.connectionMode = mode === "remote" ? "remote" : "local";
   state.pcBaseUrl = null;
   state.selectedPcName = "";
-  pairingHeading.textContent = "PC Bul / Bağlan";
-  pairingDescription.textContent = "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin.";
+  state.resumeProfileOnOnline = Boolean(options.autoResume);
+  state.showAlternateProfileShortcut = Boolean(options.showAlternateProfile);
+  hideEmailControls();
+  void exitLandscapeFullscreen();
+  appShell.hidden = true;
+  pairingScreen.hidden = false;
+  pairingHeading.textContent = "Bağlantı / Profil Seçimi";
+  pairingDescription.textContent = state.connectionMode === "remote"
+    ? "Tailscale üzerinden kayıtlı profili deneyin veya PC'nin IP/MagicDNS adresini girin."
+    : "Yerel ağdaki PC'yi seçin ya da Uzaktan Bağlan (Tailscale) profiline geçin.";
+  if (state.connectionMode === "remote") {
+    const profile = readConnectionProfile("remote");
+    if (profile) remotePcAddress.value = profile.url;
+    remotePcStatus.textContent = message || "PC ve telefonda Tailscale açık olmalı.";
+  } else {
+    pcPickerStatus.textContent = message || "Yerel ağ profilinizi seçin veya yeniden tarayın.";
+  }
   updateConnectionModeUi();
+  updateConnectionType();
   setPairingMessage(message, message ? "error" : "");
-  void discoverPcs();
+  pairingCode.value = "";
+  updateAlternateProfileButton();
+  if (state.nativeMode && state.connectionMode === "local") void discoverPcs();
+}
+
+function showPcPicker(message = "") {
+  showConnectionPicker(message, "local");
 }
 
 function openConnectionPicker() {
-  showPairing();
+  showConnectionPicker("", state.connectionMode);
+}
+
+function cancelConnectionAttempt() {
+  state.resumeProfileOnOnline = false;
+  showConnectionPicker("Bağlantı denemesi iptal edildi. Bir profil seçin veya ağı değiştirdikten sonra yeniden deneyin.", state.connectionMode, {
+    showAlternateProfile: true,
+  });
+}
+
+function resumeSavedProfileOnNetworkChange() {
+  if (document.visibilityState !== "visible") return;
+  if (state.appActive) {
+    if (state.connectionAttemptPending && !state.socket) {
+      window.clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+      connectSocket();
+    }
+    return;
+  }
+  if (!state.resumeProfileOnOnline || state.connectionAttemptPending) return;
+  const mode = state.connectionMode;
+  const profile = readConnectionProfile(mode);
+  if (!profile) {
+    state.resumeProfileOnOnline = false;
+    updateAlternateProfileButton();
+    return;
+  }
+  void connectToPc(profile.url, profile.name, mode, true);
 }
 
 function showApp() {
@@ -450,6 +707,7 @@ function showApp() {
   pairingScreen.hidden = true;
   appShell.hidden = false;
   updateConnectionType();
+  setConnectionAttemptPending(state.connectionAttemptPending);
   void loadDeckConfig();
 }
 
@@ -488,21 +746,24 @@ async function discoverPcs() {
     renderPcList();
     return;
   }
+  const generation = state.profileGeneration;
   pcDiscoverButton.disabled = true;
   pcPickerStatus.textContent = "Yerel ağ taranıyor…";
   try {
     const result = await window.PcDeckBridge.discover({ timeoutMs: 3000 });
+    if (generation !== state.profileGeneration) return;
     state.discoveredPcs = Array.isArray(result?.pcs) ? result.pcs.filter((pc) => pc && typeof pc.ip === "string") : [];
     renderPcList();
     pcPickerStatus.textContent = state.discoveredPcs.length
       ? `${state.discoveredPcs.length} bilgisayar bulundu.`
       : "Bilgisayar bulunamadı. PC'nin açık ve aynı Wi-Fi ağında olduğundan emin olun.";
   } catch {
+    if (generation !== state.profileGeneration) return;
     state.discoveredPcs = [];
     renderPcList();
     pcPickerStatus.textContent = "Ağ taraması yapılamadı. IP adresini elle girmeyi deneyin.";
   } finally {
-    pcDiscoverButton.disabled = false;
+    if (generation === state.profileGeneration) pcDiscoverButton.disabled = false;
   }
 }
 
@@ -512,53 +773,100 @@ function connectionFailureMessage(mode = state.connectionMode) {
     : "Sunucuya ulaşılamadı. Aynı ağa bağlı olduğunuzu kontrol edin.";
 }
 
-async function connectToPc(address, name = "", mode = state.connectionMode) {
+async function connectToPc(address, name = "", mode = state.connectionMode, automatic = false) {
+  const generation = cancelProfileNetworkWork();
+  state.appActive = false;
+  state.resumeProfileOnOnline = Boolean(automatic);
+  state.showAlternateProfileShortcut = false;
   state.connectionMode = mode === "remote" ? "remote" : "local";
+  state.pcBaseUrl = null;
+  state.selectedPcName = "";
+  state.emailCooldownUntil = 0;
+  hideEmailControls();
   restoreScreenProfileForMode();
+  appShell.hidden = true;
+  pairingScreen.hidden = false;
+  pairingHeading.textContent = state.connectionMode === "remote"
+    ? "Uzaktan Bağlan (Tailscale)"
+    : state.nativeMode ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
+  pairingDescription.textContent = "Kayıtlı bağlantı deneniyor; bu sırada ağı değiştirebilir veya denemeyi iptal edebilirsiniz.";
+  setPairingMessage("Bağlantı deneniyor…", "info");
+
+  let baseUrl;
   try {
-    state.pcBaseUrl = normalizePcAddress(address);
-    state.virtualDisplayMonitorId = null;
+    baseUrl = normalizePcAddress(address);
   } catch (error) {
+    updateConnectionModeUi();
     if (state.connectionMode === "remote") remotePcStatus.textContent = error.message;
     else if (state.nativeMode && !pcPicker.hidden) pcPickerStatus.textContent = error.message;
     else setPairingMessage(error.message, "error");
+    updateAlternateProfileButton();
     return;
   }
-  state.selectedPcName = name || new URL(state.pcBaseUrl).hostname;
-  storeConnectionProfile(state.connectionMode, state.pcBaseUrl, state.selectedPcName);
+  setConnectionAttemptPending(true);
+
+  state.pcBaseUrl = baseUrl;
+  state.selectedPcName = name || new URL(baseUrl).hostname;
+  storeConnectionProfile(state.connectionMode, baseUrl, state.selectedPcName);
   updateConnectionModeUi();
+  updateAlternateProfileButton();
   updateConnectionType();
   if (state.connectionMode === "remote") {
-    remotePcAddress.value = state.pcBaseUrl;
+    remotePcAddress.value = baseUrl;
     remotePcStatus.textContent = "Uzak PC doğrulanıyor…";
   }
-  const token = getDeviceToken(state.pcBaseUrl);
+
+  const token = getDeviceToken(baseUrl);
+  if (!token) {
+    try {
+      const response = await fetchWithTimeout(apiUrl("/api/auth/email-status", baseUrl), { cache: "no-store" });
+      if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+      if (!response.ok) throw new Error("PC yanıt vermiyor.");
+    } catch {
+      if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+      showConnectionPicker(connectionFailureMessage(state.connectionMode), state.connectionMode, {
+        autoResume: automatic,
+        showAlternateProfile: true,
+      });
+      return;
+    }
+  }
+
   if (token) {
     if (!pcPicker.hidden && state.connectionMode === "local") {
       pcPickerStatus.textContent = "Kayıtlı bağlantı doğrulanıyor…";
     } else {
       setPairingMessage("Kayıtlı bağlantı doğrulanıyor…", "info");
     }
-    const valid = await validateToken(token);
+    const valid = await validateToken(token, baseUrl);
+    if (generation !== state.profileGeneration) return;
     if (valid === true) {
       state.reconnectAttempts = 0;
+      state.resumeProfileOnOnline = false;
       showApp();
       connectSocket();
       return;
     }
-    if (valid === false) removeDeviceToken(state.pcBaseUrl);
+    if (valid === false) removeDeviceToken(baseUrl);
     if (valid === null) {
-      showPairing(connectionFailureMessage(state.connectionMode));
+      showConnectionPicker(connectionFailureMessage(state.connectionMode), state.connectionMode, {
+        autoResume: true,
+        showAlternateProfile: true,
+      });
       return;
     }
   }
+
+  setConnectionAttemptPending(false);
   showPairing(token ? "Önceki oturum doğrulanamadı. Yeni bir eşleştirme kodu girin." : "");
   if (state.connectionMode === "remote") remotePcStatus.textContent = "Adres kaydedildi. Eşleştirme kodunu girin.";
 }
 
 function selectConnectionMode(mode) {
   if (mode !== "local" && mode !== "remote") return;
-  state.connectionMode = mode;
+  state.resumeProfileOnOnline = false;
+  state.showAlternateProfileShortcut = false;
+  try { localStorage.setItem(LAST_CONNECTION_MODE_KEY, mode); } catch {}
   restoreScreenProfileForMode();
   const savedProfile = readConnectionProfile(mode);
   if (savedProfile) {
@@ -566,20 +874,18 @@ function selectConnectionMode(mode) {
     void connectToPc(savedProfile.url, savedProfile.name, mode);
     return;
   }
-  state.pcBaseUrl = mode === "local" && !state.nativeMode ? window.location.origin : null;
-  state.selectedPcName = mode === "local" && !state.nativeMode ? window.location.hostname : "";
-  updateConnectionType();
-  if (mode === "local" && state.nativeMode) {
-    showPcPicker();
+  if (mode === "local" && !state.nativeMode) {
+    void connectToPc(window.location.origin, window.location.hostname, "local");
     return;
   }
+  state.connectionMode = mode;
   if (mode === "remote") remotePcStatus.textContent = "Tailscale IP'sini veya MagicDNS adını girin.";
-  showPairing();
+  showConnectionPicker("", mode);
 }
 
-async function validateToken(token) {
+async function validateToken(token, baseUrl = state.pcBaseUrl) {
   try {
-    const response = await fetch(apiUrl("/api/session"), {
+    const response = await fetchWithTimeout(apiUrl("/api/session", baseUrl), {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     });
@@ -908,21 +1214,26 @@ function renderVirtualDisplayStatus(status) {
 }
 
 async function refreshVirtualDisplayStatus() {
+  const generation = state.profileGeneration;
+  const baseUrl = state.pcBaseUrl;
   try {
-    const response = await fetch(apiUrl("/api/virtual-display"), {
+    const response = await fetchWithTimeout(apiUrl("/api/virtual-display", baseUrl), {
       headers: authHeaders(),
       cache: "no-store",
     });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
     if (response.status === 401) {
-      removeDeviceToken();
+      removeDeviceToken(baseUrl);
       showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
       return false;
     }
     if (!response.ok) throw new Error(await readError(response, "Sanal ekran durumu alınamadı."));
-    renderVirtualDisplayStatus(await response.json());
+    const status = await response.json();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
+    renderVirtualDisplayStatus(status);
     return true;
   } catch {
-    if (!state.virtualDisplayStatus) {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl && !state.virtualDisplayStatus) {
       virtualDisplayLabel.textContent = "3. Ekran · Durum alınamadı";
       virtualDisplayToggle.disabled = true;
     }
@@ -1033,23 +1344,27 @@ function screenPointToRatio(clientX, clientY) {
 }
 
 async function refreshScreenMonitors({ monitors: suppliedMonitors = null, preferredMonitorId = null } = {}) {
+  const generation = state.profileGeneration;
+  const baseUrl = state.pcBaseUrl;
   screenMonitorSelect.disabled = true;
   setScreenStatus("Monitör listesi alınıyor…");
   try {
     let monitors = suppliedMonitors;
     if (monitors === null) {
-      const response = await fetch(apiUrl("/api/monitors"), {
+      const response = await fetchWithTimeout(apiUrl("/api/monitors", baseUrl), {
         headers: authHeaders(),
         cache: "no-store",
       });
+      if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
       if (response.status === 401) {
-        removeDeviceToken();
+        removeDeviceToken(baseUrl);
         showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
         return false;
       }
       if (!response.ok) throw new Error(await readError(response, "Monitör listesi alınamadı."));
       monitors = await response.json();
     }
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
     if (!Array.isArray(monitors)) throw new Error("Sunucudan geçersiz monitör listesi geldi.");
     state.screenMonitors = monitors;
     screenMonitorSelect.replaceChildren();
@@ -1081,6 +1396,7 @@ async function refreshScreenMonitors({ monitors: suppliedMonitors = null, prefer
     await refreshVirtualDisplayStatus();
     return true;
   } catch (error) {
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
     setScreenStatus(error.message || "Monitör listesi alınamadı.");
     showToast(error.message || "Monitör listesi alınamadı.", "warning");
     return false;
@@ -1116,6 +1432,8 @@ async function switchScreenMonitor(monitorId, waitUntilReady = false) {
 }
 
 function stopScreenStream() {
+  window.clearTimeout(state.screenConnectTimer);
+  state.screenConnectTimer = null;
   state.screenGeneration += 1;
   state.screenStarting = false;
   state.screenReady = false;
@@ -1292,8 +1610,21 @@ async function startScreenStream() {
     const socket = new WebSocket(webSocketUrl("/ws/screen"), [SCREEN_PROTOCOL, `auth.${token}`]);
     state.screenSocket = socket;
     socket.binaryType = "blob";
+    state.screenConnectTimer = window.setTimeout(() => {
+      if (!screenConnectionIsCurrent(socket, generation) || socket.readyState !== WebSocket.CONNECTING) return;
+      state.screenConnectTimer = null;
+      state.screenSocket = null;
+      state.screenStarting = false;
+      state.screenReady = false;
+      screenPlaceholder.hidden = false;
+      setNativeScreenAwake(false);
+      socket.close(4001, "Screen connection timed out");
+      setScreenStatus("Ekran yayını bağlantısı zaman aşımına uğradı. Yeniden deneyin.");
+    }, WEBSOCKET_CONNECT_TIMEOUT_MS);
     socket.addEventListener("open", () => {
       if (!screenConnectionIsCurrent(socket, generation)) return;
+      window.clearTimeout(state.screenConnectTimer);
+      state.screenConnectTimer = null;
       socket.send(JSON.stringify({
         type: "start",
         monitor_id: monitorId,
@@ -1337,6 +1668,8 @@ async function startScreenStream() {
     });
     socket.addEventListener("close", () => {
       if (state.screenSocket !== socket) return;
+      window.clearTimeout(state.screenConnectTimer);
+      state.screenConnectTimer = null;
       state.screenSocket = null;
       state.screenStarting = false;
       setNativeScreenAwake(false);
@@ -1402,9 +1735,11 @@ function stopSocket() {
   window.clearInterval(state.heartbeatTimer);
   window.clearTimeout(state.reconnectTimer);
   window.clearTimeout(state.stableTimer);
+  window.clearTimeout(state.socketConnectTimer);
   state.heartbeatTimer = null;
   state.reconnectTimer = null;
   state.stableTimer = null;
+  state.socketConnectTimer = null;
   state.pendingPings.clear();
   const socket = state.socket;
   state.socket = null;
@@ -1427,6 +1762,7 @@ function scheduleReconnect() {
   const baseDelay = Math.min(30_000, 1_000 * (2 ** exponent));
   const delay = Math.round(baseDelay * (0.85 + Math.random() * 0.3));
   state.reconnectAttempts += 1;
+  setConnectionAttemptPending(true);
   state.reconnectTimer = window.setTimeout(() => {
     state.reconnectTimer = null;
     connectSocket();
@@ -1440,6 +1776,9 @@ function connectSocket() {
     showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
     return;
   }
+  const generation = state.profileGeneration;
+  let opened = false;
+  setConnectionAttemptPending(true);
   setConnectionStatus("reconnecting");
   latencyValue.textContent = "— ms";
   const address = webSocketUrl("/ws/control");
@@ -1448,12 +1787,34 @@ function connectSocket() {
     socket = new WebSocket(address, [CONTROL_PROTOCOL, `auth.${token}`]);
   } catch {
     setConnectionStatus("disconnected");
-    scheduleReconnect();
+    showConnectionPicker(connectionFailureMessage(), state.connectionMode, {
+      autoResume: true,
+      showAlternateProfile: true,
+    });
     return;
   }
   state.socket = socket;
+  state.socketConnectTimer = window.setTimeout(() => {
+    if (state.socket !== socket || socket.readyState !== WebSocket.CONNECTING) return;
+    state.socketConnectTimer = null;
+    state.socket = null;
+    socket.close(4001, "Control connection timed out");
+    if (generation === state.profileGeneration && state.appActive) {
+      showConnectionPicker(connectionFailureMessage(), state.connectionMode, {
+        autoResume: true,
+        showAlternateProfile: true,
+      });
+    }
+  }, WEBSOCKET_CONNECT_TIMEOUT_MS);
   socket.addEventListener("open", () => {
-    if (state.socket !== socket) return;
+    if (state.socket !== socket || generation !== state.profileGeneration) {
+      socket.close(1000, "Profile changed");
+      return;
+    }
+    opened = true;
+    window.clearTimeout(state.socketConnectTimer);
+    state.socketConnectTimer = null;
+    setConnectionAttemptPending(false);
     state.inputOfflineNotified = false;
     state.remoteKeyboardDraft = "";
     if (keyboardInput.value) syncKeyboardDraft();
@@ -1482,24 +1843,41 @@ function connectSocket() {
   });
   socket.addEventListener("close", async () => {
     if (state.socket !== socket) return;
+    window.clearTimeout(state.socketConnectTimer);
+    state.socketConnectTimer = null;
     state.socket = null;
     resetInputUiAfterDisconnect();
     clearHeartbeat();
     window.clearTimeout(state.stableTimer);
     state.stableTimer = null;
     latencyValue.textContent = "— ms";
-    if (!state.appActive) return;
+    if (!state.appActive || generation !== state.profileGeneration) return;
     setConnectionStatus("disconnected");
+    setConnectionAttemptPending(true);
+    if (!opened) {
+      showConnectionPicker(connectionFailureMessage(), state.connectionMode, {
+        autoResume: true,
+        showAlternateProfile: true,
+      });
+      return;
+    }
     const currentToken = getDeviceToken();
     if (!currentToken) {
       showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
       return;
     }
-    const valid = await validateToken(currentToken);
-    if (!state.appActive) return;
+    const valid = await validateToken(currentToken, state.pcBaseUrl);
+    if (!state.appActive || generation !== state.profileGeneration || state.socket) return;
     if (valid === false) {
       removeDeviceToken();
       showPairing("Cihaz yetkisi kaldırılmış. Devam etmek için yeniden eşleştirin.");
+      return;
+    }
+    if (valid === null) {
+      showConnectionPicker(connectionFailureMessage(), state.connectionMode, {
+        autoResume: true,
+        showAlternateProfile: true,
+      });
       return;
     }
     scheduleReconnect();
@@ -1543,20 +1921,25 @@ function renderDeck() {
 
 async function loadDeckConfig() {
   if (!getDeviceToken()) return;
+  const generation = state.profileGeneration;
+  const baseUrl = state.pcBaseUrl;
   state.deckLoaded = false;
   renderDeck();
   setDeckStatus("Tuşlar yükleniyor");
   deckGrid.setAttribute("aria-busy", "true");
   try {
-    const response = await fetch(apiUrl("/api/deck"), { headers: authHeaders(), cache: "no-store" });
+    const response = await fetchWithTimeout(apiUrl("/api/deck", baseUrl), { headers: authHeaders(), cache: "no-store" });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     if (!response.ok) throw new Error(await readError(response, "Deck ayarları yüklenemedi."));
     const config = await response.json();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     if (!Array.isArray(config.buttons)) throw new Error("Deck ayar yanıtı geçersiz.");
     state.deckButtons = config.buttons;
     state.deckLoaded = true;
     renderDeck();
     setDeckStatus(`${state.deckButtons.length} tuş hazır`);
   } catch (error) {
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     state.deckLoaded = true;
     renderDeck();
     setDeckStatus("Yükleme başarısız", "error");
@@ -1568,24 +1951,29 @@ async function loadDeckConfig() {
 
 async function saveDeckButtons(buttons, successMessage) {
   if (!state.deckLoaded || state.deckSaving) return false;
+  const generation = state.profileGeneration;
+  const baseUrl = state.pcBaseUrl;
   state.deckSaving = true;
   renderDeck();
   setDeckStatus("Kaydediliyor…");
   try {
-    const response = await fetch(apiUrl("/api/deck"), {
+    const response = await fetchWithTimeout(apiUrl("/api/deck", baseUrl), {
       method: "PUT",
       headers: authHeaders(true),
       body: JSON.stringify({ buttons }),
       cache: "no-store",
     });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
     if (!response.ok) throw new Error(await readError(response, "Deck ayarları kaydedilemedi."));
     const config = await response.json();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
     state.deckButtons = config.buttons;
     renderDeck();
     setDeckStatus(`${state.deckButtons.length} tuş hazır`, "success");
     showToast(successMessage, "success");
     return true;
   } catch (error) {
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
     setDeckStatus("Kaydedilemedi", "error");
     showToast(error.message || "Deck ayarları kaydedilemedi.", "warning");
     return false;
@@ -2338,6 +2726,8 @@ screenMonitorRefresh.addEventListener("click", async () => {
 virtualDisplayToggle.addEventListener("click", async () => {
   const status = state.virtualDisplayStatus;
   if (!status?.supported || !status.target || state.virtualDisplayBusy) return;
+  const generation = state.profileGeneration;
+  const baseUrl = state.pcBaseUrl;
   const enabled = !status.active;
   const shouldResumeScreen = state.appActive
     && isLiveTabActive()
@@ -2354,20 +2744,26 @@ virtualDisplayToggle.addEventListener("click", async () => {
       primaryMonitorId = primaryMonitor.id;
       await switchScreenMonitor(primaryMonitorId, shouldResumeScreen);
     }
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
 
-    const response = await fetch(apiUrl("/api/virtual-display"), {
+    const response = await fetchWithTimeout(apiUrl("/api/virtual-display", baseUrl), {
       method: "POST",
-      headers: authHeaders(true),
+      headers: {
+        Authorization: `Bearer ${getDeviceToken(baseUrl) || ""}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ enabled }),
       cache: "no-store",
     });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     if (response.status === 401) {
-      removeDeviceToken();
+      removeDeviceToken(baseUrl);
       showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
       return;
     }
     if (!response.ok) throw new Error(await readError(response, "Sanal ekran değiştirilemedi."));
     const result = await response.json();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     renderVirtualDisplayStatus(result);
     if (enabled && Number.isInteger(result.new_monitor_id)) {
       saveVirtualDisplayMonitorId(result.new_monitor_id);
@@ -2390,16 +2786,20 @@ virtualDisplayToggle.addEventListener("click", async () => {
       showToast(result.operation_message || "Sanal ekran durumu güncellendi.", "success");
     }
   } catch (error) {
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     showToast(error.message || "Sanal ekran değiştirilemedi.", "warning");
     await refreshVirtualDisplayStatus();
-    if (shouldResumeScreen && state.appActive && isLiveTabActive()
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl
+        && shouldResumeScreen && state.appActive && isLiveTabActive()
         && (!state.screenSocket || state.screenSocket.readyState === WebSocket.CLOSED)) {
       state.screenMonitors = [];
       if (await refreshScreenMonitors()) void startScreenStream();
     }
   } finally {
-    state.virtualDisplayBusy = false;
-    if (state.virtualDisplayStatus) renderVirtualDisplayStatus(state.virtualDisplayStatus);
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      state.virtualDisplayBusy = false;
+      if (state.virtualDisplayStatus) renderVirtualDisplayStatus(state.virtualDisplayStatus);
+    }
   }
 });
 screenMonitorSelect.addEventListener("change", () => {
@@ -2657,31 +3057,45 @@ pairingForm.addEventListener("submit", async (event) => {
     pairingCode.focus();
     return;
   }
+  const baseUrl = state.pcBaseUrl;
+  if (!baseUrl) return;
+  const generation = state.profileGeneration;
   const submitButton = pairingForm.querySelector("button[type=submit]");
   submitButton.disabled = true;
+  setConnectionAttemptPending(true);
   setPairingMessage("Bilgisayara güvenli bağlantı kuruluyor…", "info");
   try {
-    const response = await fetch(apiUrl("/api/pair"), {
+    const response = await fetchWithTimeout(apiUrl("/api/pair", baseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code, device_name: getDeviceName() }),
       cache: "no-store",
     });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     if (!response.ok) {
-      setPairingMessage(await readError(response, "Eşleştirme başarısız oldu."));
+      const message = await readError(response, "Eşleştirme başarısız oldu.");
+      if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) setPairingMessage(message);
       return;
     }
     const result = await response.json();
-    setDeviceToken(result.device_token);
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    setDeviceToken(result.device_token, baseUrl);
     state.reconnectAttempts = 0;
+    setConnectionAttemptPending(false);
     showApp();
     connectSocket();
   } catch {
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     const message = connectionFailureMessage(state.connectionMode);
-    setPairingMessage(message);
-    if (state.connectionMode === "remote") remotePcStatus.textContent = message;
+    showConnectionPicker(message, state.connectionMode, {
+      autoResume: true,
+      showAlternateProfile: true,
+    });
   } finally {
     submitButton.disabled = false;
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      setConnectionAttemptPending(false);
+    }
   }
 });
 
@@ -2703,6 +3117,16 @@ pcChangeButton.addEventListener("click", () => {
   showPcPicker();
 });
 connectionOpenButton.addEventListener("click", () => openConnectionPicker());
+emailCodeSendButton.addEventListener("click", () => void sendPairingCodeEmail());
+pairingCancelButton.addEventListener("click", cancelConnectionAttempt);
+connectionCancelButton.addEventListener("click", cancelConnectionAttempt);
+alternateProfileButton.addEventListener("click", () => {
+  const mode = alternateProfileButton.dataset.mode;
+  if (mode === "local" || mode === "remote") selectConnectionMode(mode);
+});
+for (const button of [emailCodeSendButton, pairingCancelButton, connectionCancelButton, alternateProfileButton]) {
+  button.addEventListener("pointerdown", (event) => event.preventDefault());
+}
 
 function setWakeToggle(enabled) {
   wakeToggle.setAttribute("aria-checked", String(enabled));
@@ -2766,6 +3190,7 @@ wakeToggle.addEventListener("click", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
+    resumeSavedProfileOnNetworkChange();
     if (state.wakeLockEnabled && !state.wakeLock) void enableWakeLock(false);
     if (state.appActive && isLiveTabActive()) {
       setScreenControlEnabled(false);
@@ -2777,19 +3202,28 @@ document.addEventListener("visibilitychange", () => {
     stopScreenStream();
   }
 });
+window.addEventListener("online", resumeSavedProfileOnNetworkChange);
 
 logoutButton.addEventListener("click", async () => {
-  const token = getDeviceToken();
+  const baseUrl = state.pcBaseUrl;
+  const token = getDeviceToken(baseUrl);
   if (!token) {
     showPairing("Bu cihazın yetkisi bulunamadı. Yeniden eşleştirin.");
     return;
   }
+  const generation = state.profileGeneration;
   logoutButton.disabled = true;
   try {
-    const response = await fetch(apiUrl("/api/unpair"), { method: "POST", headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const response = await fetchWithTimeout(apiUrl("/api/unpair", baseUrl), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     if (!response.ok && response.status !== 401) throw new Error(await readError(response, "Yetki kaldırılamadı."));
     await disableWakeLock(false);
-    removeDeviceToken();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    removeDeviceToken(baseUrl);
     const message = response.status === 401
       ? "Cihaz yetkisi zaten geçersiz. Yeni kodla eşleştirin."
       : "Cihaz yetkisi kaldırıldı. Yeniden bağlanmak için yeni bir kod gerekir.";
@@ -2801,7 +3235,9 @@ logoutButton.addEventListener("click", async () => {
       showPairing(message);
     }
   } catch (error) {
-    showToast(error.message || "Sunucuya ulaşılamadı; cihaz yetkisi kaldırılmadı.", "warning");
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      showToast(error.message || "Sunucuya ulaşılamadı; cihaz yetkisi kaldırılmadı.", "warning");
+    }
   } finally {
     logoutButton.disabled = false;
   }
@@ -2857,7 +3293,7 @@ function activateTab(selectedTab) {
 
 async function initialize() {
   state.nativeMode = isNativeApp();
-  state.connectionMode = "local";
+  state.connectionMode = readLastConnectionMode();
   updateConnectionType();
   restoreSensitivity();
   restoreScreenPreferences();
@@ -2865,49 +3301,20 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=23").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=24").catch(() => {});
   }
-  if (state.nativeMode) {
-    const localProfile = readConnectionProfile("local");
-    if (localProfile) {
-      state.pcBaseUrl = localProfile.url;
-      state.selectedPcName = localProfile.name;
-      const savedToken = getDeviceToken(state.pcBaseUrl);
-      if (savedToken) {
-        const valid = await validateToken(savedToken);
-        if (valid === true) {
-          showApp();
-          connectSocket();
-          return;
-        }
-        if (valid === false) removeDeviceToken(state.pcBaseUrl);
-      }
-    }
-    state.pcBaseUrl = null;
-    state.selectedPcName = "";
-    showPcPicker();
+
+  const mode = state.connectionMode;
+  const savedProfile = readConnectionProfile(mode);
+  if (savedProfile) {
+    void connectToPc(savedProfile.url, savedProfile.name, mode, true);
     return;
   }
-  state.pcBaseUrl = window.location.origin;
-  state.selectedPcName = window.location.hostname;
-  storeConnectionProfile("local", state.pcBaseUrl, state.selectedPcName);
-  const token = getDeviceToken(state.pcBaseUrl);
-  if (!token) {
-    showPairing();
+  if (!state.nativeMode && mode === "local") {
+    void connectToPc(window.location.origin, window.location.hostname, "local", true);
     return;
   }
-  const valid = await validateToken(token);
-  if (valid === false) {
-    removeDeviceToken(state.pcBaseUrl);
-    showPairing("Kayıtlı cihaz yetkisi geçersiz. Sunucu terminalindeki kodla yeniden eşleştirin.");
-    return;
-  }
-  if (valid === null) {
-    showPairing(connectionFailureMessage("local"));
-    return;
-  }
-  showApp();
-  connectSocket();
+  showConnectionPicker("", mode);
 }
 
 void initialize();

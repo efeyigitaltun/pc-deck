@@ -11,6 +11,7 @@ import socket
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from fastapi import (
@@ -29,7 +30,13 @@ from pydantic import BaseModel
 from .auth import PairingRateLimited, auth_manager
 from .deck_config import DeckConfigError, DeckConfigStore
 from .device_registry import ActiveDeviceRegistry
-from .discovery import DiscoveryService
+from .discovery import DiscoveryService, get_tailscale_ip
+from .email_notifier import (
+    EmailDeliveryError,
+    EmailNotConfigured,
+    EmailRateLimited,
+    email_notifier,
+)
 from .input_control import InputControlError, InputController
 from .paths import resource_path
 from .screen_stream import (
@@ -247,6 +254,45 @@ def bearer_token(authorization: str | None) -> str | None:
     if not separator or scheme.lower() != "bearer" or not token.strip():
         return None
     return token.strip()
+
+
+@app.get("/api/auth/email-status")
+async def get_email_status() -> dict[str, Any]:
+    return email_notifier.status()
+
+
+@app.post("/api/auth/send-code-email")
+async def send_pairing_code_email() -> dict[str, Any]:
+    pairing_code = auth_manager.pairing_code
+    if pairing_code is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Etkin eşleştirme kodu yok. Tepsi menüsünden kodu yenileyin.",
+        )
+    try:
+        cooldown = await asyncio.to_thread(
+            email_notifier.send_pairing_code,
+            pairing_code,
+            get_tailscale_ip(),
+            sent_at=datetime.now(UTC),
+        )
+    except EmailRateLimited as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="E-posta yeniden gönderilmeden önce bekleyin.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    except EmailNotConfigured as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="E-posta gönderimi yapılandırılmamış.",
+        ) from exc
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="E-posta gönderilemedi. SMTP ayarlarını kontrol edin.",
+        ) from exc
+    return {"sent": True, "cooldown_seconds": cooldown}
 
 
 @app.get("/api/session")

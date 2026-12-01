@@ -18,6 +18,14 @@ from PIL import Image, ImageDraw
 
 from backend.auth import auth_manager, regenerate_pairing_code
 from backend.discovery import get_local_ipv4, get_tailscale_ip
+from backend.email_notifier import (
+    EmailDeliveryError,
+    EmailNotConfigured,
+    EmailRateLimited,
+    EmailSettingsError,
+    email_notifier,
+    email_settings_store,
+)
 from backend.main import (
     active_device_registry,
     app,
@@ -238,6 +246,52 @@ def _build_virtual_display_menu() -> pystray.Menu:
     )
 
 
+def _send_pairing_code_email(icon: pystray.Icon) -> None:
+    pairing_code = auth_manager.pairing_code
+    if pairing_code is None:
+        icon.notify("Bu oturumun eşleştirme kodu kullanıldı. Önce kodu yenileyin.", "PC Kontrol Merkezi")
+        return
+    try:
+        email_notifier.send_pairing_code(pairing_code, get_tailscale_ip())
+    except EmailRateLimited as exc:
+        icon.notify(f"E-posta için {exc.retry_after} saniye bekleyin.", "PC Kontrol Merkezi")
+    except EmailNotConfigured:
+        icon.notify("SMTP ayarlarını yapılandırmak için E-posta Ayarlarını Aç'ı seçin.", "PC Kontrol Merkezi")
+    except EmailDeliveryError:
+        icon.notify("E-posta gönderilemedi. SMTP ayarlarını kontrol edin.", "PC Kontrol Merkezi")
+    except (OSError, RuntimeError, ValueError, TypeError):
+        logger.warning("Eşleştirme e-postası gönderimi beklenmeyen bir nedenle başarısız oldu.")
+        icon.notify("E-posta gönderimi tamamlanamadı.", "PC Kontrol Merkezi")
+    else:
+        icon.notify("Eşleştirme kodu e-postaya gönderildi.", "PC Kontrol Merkezi")
+
+
+def send_pairing_code_email_in_background(icon: pystray.Icon) -> None:
+    threading.Thread(
+        target=_send_pairing_code_email,
+        args=(icon,),
+        name="pc-deck-email-notifier",
+        daemon=True,
+    ).start()
+
+
+def open_email_settings(icon: pystray.Icon, _: pystray.MenuItem | None = None) -> None:
+    try:
+        settings_path = email_settings_store.ensure_file()
+        if os.name == "nt":
+            startfile = getattr(os, "startfile", None)
+            if not callable(startfile):
+                raise OSError("Default JSON editor is unavailable.")
+            startfile(str(settings_path))
+        else:
+            webbrowser.open(settings_path.resolve().as_uri())
+    except (EmailSettingsError, OSError, webbrowser.Error):
+        logger.warning("E-posta ayar dosyası açılamadı.")
+        icon.notify("E-posta ayar dosyası açılamadı.", "PC Kontrol Merkezi")
+        return
+    icon.notify("E-posta ayarlarını düzenleyip kaydedin.", "PC Kontrol Merkezi")
+
+
 def _connected_device_menu_items() -> list[pystray.MenuItem]:
     devices = active_device_registry.snapshot()
     if not devices:
@@ -323,6 +377,9 @@ def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
             pystray.Menu(lambda: _connected_device_menu_items()),
         ),
         pystray.MenuItem("3. Sanal Ekran", _build_virtual_display_menu()),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Kodu E-postaya Gönder", lambda icon, _: send_pairing_code_email_in_background(icon)),
+        pystray.MenuItem("E-posta Ayarlarını Aç", open_email_settings),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Tarayıcıda Aç", open_browser),
         pystray.MenuItem(

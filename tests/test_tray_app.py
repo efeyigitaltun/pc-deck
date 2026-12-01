@@ -52,6 +52,22 @@ class TrayAppLoggingTests(unittest.TestCase):
         self.assertIn("Uzak Ağ (Tailscale): http://100.100.10.8:8000", labels)
         self.assertIn("Tailscale Adresini Kopyala", labels)
 
+    def test_tray_menu_exposes_email_send_and_settings_actions(self) -> None:
+        icon = SimpleNamespace(notify=Mock())
+        with (
+            patch.object(tray_app, "list_display_targets", return_value=[]),
+            patch.object(tray_app, "send_pairing_code_email_in_background") as send_email,
+            patch.object(tray_app, "open_email_settings") as open_settings,
+        ):
+            menu = tray_app._build_menu("http://192.168.1.40:8000", SimpleNamespace(should_exit=False))
+            send_item = next(item for item in menu.items if item.text == "Kodu E-postaya Gönder")
+            settings_item = next(item for item in menu.items if item.text == "E-posta Ayarlarını Aç")
+            send_item._action(icon, send_item)
+            settings_item._action(icon, settings_item)
+
+        send_email.assert_called_once_with(icon)
+        open_settings.assert_called_once_with(icon, settings_item)
+
     def test_tray_menu_lists_connected_device_names_and_addresses(self) -> None:
         with (
             patch.object(

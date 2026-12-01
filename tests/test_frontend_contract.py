@@ -100,13 +100,13 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=25"', self.html)
-        self.assertIn('src="/app.js?v=25"', self.html)
-        self.assertIn("pc-kontrol-shell-v25", self.service_worker)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=25")', self.js)
+        self.assertIn('href="/style.css?v=26"', self.html)
+        self.assertIn('src="/app.js?v=26"', self.html)
+        self.assertIn("pc-kontrol-shell-v26", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=26")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
-    def test_email_settings_mobile_and_v25_contract(self) -> None:
+    def test_email_settings_mobile_and_v26_contract(self) -> None:
         ids = {
             attrs.get("id")
             for _tag, attrs in self.parser.elements
@@ -133,10 +133,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("authHeaders(true)", self.js)
         self.assertIn("Uzaktan kod almak için PC tepsisinden", self.html)
         self.assertIn("e-posta ayarları kaydedildi", self.js.casefold())
-        self.assertIn('href="/style.css?v=25"', self.html)
-        self.assertIn('src="/app.js?v=25"', self.html)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=25")', self.js)
-        self.assertIn("pc-kontrol-shell-v25", self.service_worker)
+        self.assertIn('href="/style.css?v=26"', self.html)
+        self.assertIn('src="/app.js?v=26"', self.html)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=26")', self.js)
+        self.assertIn("pc-kontrol-shell-v26", self.service_worker)
 
     def test_email_pairing_and_bounded_profile_recovery_contract(self) -> None:
         self.assertIn('id="email-code-send"', self.html)
@@ -185,7 +185,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=25")', self.js)
+        self.assertIn('register("/sw.js?v=26")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -222,7 +222,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=25")', self.js)
+        self.assertIn('register("/sw.js?v=26")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -271,10 +271,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('JSON.stringify({ enabled })', self.js)
         self.assertIn("function renderVirtualDisplayStatus(status)", self.js)
         self.assertIn(".screen-virtual-display-button", self.css)
-        self.assertIn('register("/sw.js?v=25")', self.js)
-        self.assertIn("pc-kontrol-shell-v25", self.service_worker)
-        self.assertIn('"/style.css?v=25"', self.service_worker)
-        self.assertIn('"/app.js?v=25"', self.service_worker)
+        self.assertIn('register("/sw.js?v=26")', self.js)
+        self.assertIn("pc-kontrol-shell-v26", self.service_worker)
+        self.assertIn('"/style.css?v=26"', self.service_worker)
+        self.assertIn('"/app.js?v=26"', self.service_worker)
 
     def test_virtual_display_open_routes_to_added_monitor_and_close_waits_for_primary(self) -> None:
         self.assertIn('"3. Ekranı Kapat" : "3. Ekranı Aç"', self.js)
@@ -618,11 +618,20 @@ class FrontendContractTests(unittest.TestCase):
         self.assertNotIn("removeDeviceToken", connection_picker)
         self.assertIn('data-connection-mode="local"', self.html)
         self.assertIn('data-connection-mode="remote"', self.html)
+        self.assertIn('data-connection-mode="usb"', self.html)
+        self.assertIn("USB Kablo (Ağsız)", self.html)
+        self.assertIn('id="usb-picker-status"', self.html)
         self.assertIn('id="remote-pc-form"', self.html)
         self.assertIn('placeholder="100.64.0.1 veya pc.tailnet.ts.net"', self.html)
         self.assertIn('const LOCAL_PC_URL_KEY = "pc-kontrol-local-pc-url"', self.js)
         self.assertIn('const REMOTE_PC_URL_KEY = "pc-kontrol-remote-pc-url"', self.js)
+        self.assertIn('const USB_PC_URL = "http://127.0.0.1:8000"', self.js)
         self.assertIn('async function connectToPc(address, name = "", mode = state.connectionMode, automatic = false)', self.js)
+        connect_attempt = self.js.split("async function connectToPc(", 1)[1].split("function selectConnectionMode(", 1)[0]
+        self.assertIn('state.connectionMode === "usb" ? USB_PC_URL', connect_attempt)
+        self.assertNotIn("navigator.onLine", connect_attempt)
+        self.assertIn('return "USB bağlantısı kurulamadı.', self.js)
+        self.assertIn('state.connectionMode === "usb" ? "local" : screenProfileSelect.value', self.js)
         self.assertIn('const base = new URL(state.pcBaseUrl || window.location.origin)', self.js)
         self.assertIn('PC ve telefonda Tailscale\'in açık olduğundan emin olun.', self.js)
         self.assertIn('state.connectionMode === "remote" ? "remote" : "local"', self.js)

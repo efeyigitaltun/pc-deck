@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=25">
+    <link rel="stylesheet" href="/style.css?v=26">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -28,6 +28,7 @@
         <div id="connection-mode-switch" class="connection-mode-switch" role="group" aria-label="Bağlantı yöntemi">
           <button id="connection-local-button" class="connection-mode-button is-active" type="button" aria-pressed="true" data-connection-mode="local">Yerel Ağ</button>
           <button id="connection-remote-button" class="connection-mode-button" type="button" aria-pressed="false" data-connection-mode="remote">Uzaktan Bağlan (Tailscale)</button>
+          <button id="connection-usb-button" class="connection-mode-button" type="button" aria-pressed="false" data-connection-mode="usb">USB Kablo (Ağsız)</button>
         </div>
         <section id="pc-picker" class="pc-picker" aria-labelledby="pc-picker-heading" hidden>
           <div class="pc-picker-heading"><strong id="pc-picker-heading">Yerel ağdaki bilgisayarlar</strong><button id="pc-discover" class="pc-discover-button" type="button">Yeniden tara</button></div>
@@ -45,6 +46,10 @@
             <div class="pc-manual-row"><input id="remote-pc-address" name="address" type="text" inputmode="url" autocomplete="url" placeholder="100.64.0.1 veya pc.tailnet.ts.net" required><button class="primary-button" type="submit">Bağlan</button></div>
           </form>
           <p id="remote-pc-status" class="muted pc-picker-status" role="status" aria-live="polite"></p>
+        </section>
+        <section id="usb-picker" class="pc-picker usb-picker" aria-label="USB kablo bağlantısı" hidden>
+          <p class="muted remote-picker-copy">Wi-Fi ve mobil veri gerekmez. Telefonu USB ile PC'ye bağlayın ve USB Hata Ayıklama iznini onaylayın.</p>
+          <p id="usb-picker-status" class="muted pc-picker-status" role="status" aria-live="polite">Hedef: 127.0.0.1:8000</p>
         </section>
         <button id="pc-change-button" class="pc-change-button" type="button" hidden>Başka bilgisayar seç</button>
         <form id="pairing-form" class="pairing-form">
@@ -329,6 +334,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=25" defer></script>
+    <script src="/app.js?v=26" defer></script>
   </body>
 </html>

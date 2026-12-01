@@ -52,6 +52,25 @@ class TrayAppLoggingTests(unittest.TestCase):
         self.assertIn("Uzak Ağ (Tailscale): http://100.100.10.8:8000", labels)
         self.assertIn("Tailscale Adresini Kopyala", labels)
 
+    def test_tray_menu_exposes_usb_status_and_refresh_action(self) -> None:
+        with patch.object(tray_app, "list_display_targets", return_value=[]):
+            menu = tray_app._build_menu("http://192.168.1.40:8000", SimpleNamespace(should_exit=False))
+        status_item = next(item for item in menu.items if item.text == tray_app.usb_bridge_manager.tray_status)
+        refresh_item = next(item for item in menu.items if item.text == "USB Tünelini Yenile")
+        icon = SimpleNamespace(notify=Mock())
+
+        self.assertEqual(status_item.text, tray_app.usb_bridge_manager.tray_status)
+        with patch.object(tray_app.usb_bridge_manager, "refresh") as refresh:
+            refresh_item._action(icon, refresh_item)
+        refresh.assert_called_once_with()
+        icon.notify.assert_called_once_with("USB tüneli yenileniyor.", "PC Kontrol Merkezi")
+
+    def test_usb_status_changes_refresh_the_tray_menu(self) -> None:
+        icon = SimpleNamespace(update_menu=Mock())
+        with patch.object(tray_app, "_active_tray_icon", icon):
+            tray_app._refresh_usb_tray()
+        icon.update_menu.assert_called_once_with()
+
     def test_tray_menu_exposes_email_send_and_settings_actions(self) -> None:
         icon = SimpleNamespace(notify=Mock())
         with (

@@ -271,6 +271,8 @@ class DiscoveryLifespanTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(main, "timer_manager", timer_manager),
             patch.object(main, "discovery_service", discovery_service),
+            patch.object(main.usb_bridge_manager, "start") as usb_start,
+            patch.object(main.usb_bridge_manager, "stop") as usb_stop,
             patch.object(main, "get_local_ips", return_value=[]),
             redirect_stdout(StringIO()),
         ):
@@ -278,8 +280,10 @@ class DiscoveryLifespanTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(timer_manager.restored)
                 self.assertTrue(discovery_service.started)
                 self.assertFalse(discovery_service.stopped)
+                usb_start.assert_called_once_with()
 
         self.assertTrue(discovery_service.stopped)
+        usb_stop.assert_called_once_with()
         self.assertTrue(timer_manager.closed)
 
 

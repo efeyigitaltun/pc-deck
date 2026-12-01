@@ -32,6 +32,7 @@ from backend.main import (
     active_device_registry,
     app,
     shutdown_virtual_display,
+    usb_bridge_manager,
     virtual_display_manager,
 )
 from backend.virtual_display import DisplayTarget, list_display_targets
@@ -79,6 +80,21 @@ def tailscale_status_text(_: Any | None = None) -> str:
     """Build the tray's current Tailscale status label."""
     url = tailscale_service_url()
     return f"Uzak Ağ (Tailscale): {url or 'Bağlı değil'}"
+
+
+def usb_bridge_status_text(_: Any | None = None) -> str:
+    """Build the tray's current USB bridge status label."""
+    return usb_bridge_manager.tray_status
+
+
+def _refresh_usb_tray() -> None:
+    icon = _active_tray_icon
+    if icon is None:
+        return
+    try:
+        icon.update_menu()
+    except Exception:
+        logger.exception("USB durumu değişikliği tepsi menüsüne uygulanamadı")
 
 
 def create_tray_image() -> Image.Image:
@@ -541,6 +557,10 @@ def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
             return
         icon.notify("Tailscale adresi panoya kopyalandı.", "PC Kontrol Merkezi")
 
+    def refresh_usb_tunnel(icon: pystray.Icon, _: pystray.MenuItem) -> None:
+        usb_bridge_manager.refresh()
+        icon.notify("USB tüneli yenileniyor.", "PC Kontrol Merkezi")
+
     def renew_pairing_code(icon: pystray.Icon, _: pystray.MenuItem) -> None:
         code = regenerate_pairing_code()
         try:
@@ -578,6 +598,8 @@ def _build_menu(url: str, server: uvicorn.Server) -> pystray.Menu:
         pystray.MenuItem(status_text, lambda *_: None, enabled=False),
         pystray.MenuItem("Kodu Yenile", renew_pairing_code),
         pystray.MenuItem(tailscale_status_text, lambda *_: None, enabled=False),
+        pystray.MenuItem(usb_bridge_status_text, lambda *_: None, enabled=False),
+        pystray.MenuItem("USB Tünelini Yenile", refresh_usb_tunnel),
         pystray.MenuItem(
             lambda _: f"Bağlı Cihazlar ({len(active_device_registry.snapshot())})",
             pystray.Menu(lambda: _connected_device_menu_items()),
@@ -632,11 +654,14 @@ def run_tray_app() -> None:
     global _active_tray_icon
     _active_tray_icon = icon
     active_device_registry.set_change_callback(_refresh_device_tray)
+    usb_bridge_manager.set_change_callback(_refresh_usb_tray)
     _refresh_device_tray()
+    _refresh_usb_tray()
     try:
         icon.run()
     finally:
         active_device_registry.set_change_callback(None)
+        usb_bridge_manager.set_change_callback(None)
         _active_tray_icon = None
         try:
             shutdown_virtual_display()

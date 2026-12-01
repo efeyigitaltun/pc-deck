@@ -51,6 +51,7 @@ from .screen_stream import (
 )
 from .system_control import SystemControlError, SystemController
 from .timer_manager import TimerManager, TimerOperationError
+from .usb_bridge import UsbBridgeManager
 from .virtual_display import (
     DisplayOperationResult,
     VirtualDisplayLifecycle,
@@ -72,6 +73,7 @@ system_controller = SystemController()
 deck_config_store = DeckConfigStore()
 screen_capture = ScreenCapture()
 virtual_display_manager = VirtualDisplayLifecycle()
+usb_bridge_manager = UsbBridgeManager(port=8000)
 active_device_registry = ActiveDeviceRegistry()
 input_controller_factory = InputController
 
@@ -168,30 +170,34 @@ def get_local_ips() -> list[str]:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await timer_manager.restore()
+    usb_bridge_manager.start()
     try:
-        discovery_service.start()
-    except OSError:
-        logger.warning("LAN keşif servisi başlatılamadı; HTTP sunucusu çalışmaya devam edecek.", exc_info=True)
-    print("\n=== PC Kontrol Merkezi ===")
-    print(f"Tek kullanımlık eşleştirme kodu: {auth_manager.pairing_code}")
-    local_ips = get_local_ips()
-    if local_ips:
-        print("Yerel ağ adresleri (telefon aynı Wi-Fi ağında olmalı):")
-        for address in local_ips:
-            print(f"  http://{address}:8000")
-    else:
-        print("Yerel IP adresi bulunamadı; bu bilgisayarda http://localhost:8000 kullanın.")
-    print("Sunucuyu yalnızca güvendiğiniz yerel ağlarda kullanın.\n")
-    try:
+        try:
+            discovery_service.start()
+        except OSError:
+            logger.warning("LAN keşif servisi başlatılamadı; HTTP sunucusu çalışmaya devam edecek.", exc_info=True)
+        print("\n=== PC Kontrol Merkezi ===")
+        print(f"Tek kullanımlık eşleştirme kodu: {auth_manager.pairing_code}")
+        local_ips = get_local_ips()
+        if local_ips:
+            print("Yerel ağ adresleri (telefon aynı Wi-Fi ağında olmalı):")
+            for address in local_ips:
+                print(f"  http://{address}:8000")
+        else:
+            print("Yerel IP adresi bulunamadı; bu bilgisayarda http://localhost:8000 kullanın.")
+        print("Sunucuyu yalnızca güvendiğiniz yerel ağlarda kullanın.\n")
         yield
     finally:
         try:
             await asyncio.to_thread(shutdown_virtual_display)
         finally:
             try:
-                discovery_service.stop()
+                await asyncio.to_thread(usb_bridge_manager.stop)
             finally:
-                await timer_manager.close()
+                try:
+                    discovery_service.stop()
+                finally:
+                    await timer_manager.close()
 
 
 app = FastAPI(

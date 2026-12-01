@@ -7,6 +7,8 @@ const LOCAL_PC_URL_KEY = "pc-kontrol-local-pc-url";
 const LOCAL_PC_NAME_KEY = "pc-kontrol-local-pc-name";
 const REMOTE_PC_URL_KEY = "pc-kontrol-remote-pc-url";
 const REMOTE_PC_NAME_KEY = "pc-kontrol-remote-pc-name";
+const USB_PC_URL = "http://127.0.0.1:8000";
+const USB_PC_NAME = "USB Kablo";
 const CONTROL_PROTOCOL = "pc-control.v1";
 const SCREEN_PROTOCOL = "pc-screen.v1";
 const SENSITIVITY_KEY = "pc-kontrol-touchpad-sensitivity";
@@ -35,6 +37,8 @@ const pcPicker = document.querySelector("#pc-picker");
 const connectionModeSwitch = document.querySelector("#connection-mode-switch");
 const connectionModeButtons = [...connectionModeSwitch.querySelectorAll("[data-connection-mode]")];
 const remotePicker = document.querySelector("#remote-picker");
+const usbPicker = document.querySelector("#usb-picker");
+const usbPickerStatus = document.querySelector("#usb-picker-status");
 const remotePcForm = document.querySelector("#remote-pc-form");
 const remotePcAddress = document.querySelector("#remote-pc-address");
 const remotePcStatus = document.querySelector("#remote-pc-status");
@@ -340,6 +344,10 @@ function normalizePcAddress(address) {
   return url.origin;
 }
 
+function normalizeConnectionMode(mode) {
+  return mode === "remote" || mode === "usb" ? mode : "local";
+}
+
 function connectionProfileKeys(mode) {
   return mode === "remote"
     ? { url: REMOTE_PC_URL_KEY, name: REMOTE_PC_NAME_KEY }
@@ -347,6 +355,7 @@ function connectionProfileKeys(mode) {
 }
 
 function readConnectionProfile(mode) {
+  if (mode === "usb") return { url: USB_PC_URL, name: USB_PC_NAME };
   const keys = connectionProfileKeys(mode);
   try {
     const storedUrl = localStorage.getItem(keys.url)
@@ -363,14 +372,18 @@ function readConnectionProfile(mode) {
 }
 
 function readLastConnectionMode() {
-  try { return localStorage.getItem(LAST_CONNECTION_MODE_KEY) === "remote" ? "remote" : "local"; } catch { return "local"; }
+  try {
+    const mode = localStorage.getItem(LAST_CONNECTION_MODE_KEY);
+    return mode === "remote" || mode === "usb" ? mode : "local";
+  } catch { return "local"; }
 }
 
 function storeConnectionProfile(mode, baseUrl, name) {
-  const keys = connectionProfileKeys(mode);
   const pcName = name || new URL(baseUrl).hostname;
   try {
     localStorage.setItem(LAST_CONNECTION_MODE_KEY, mode);
+    if (mode === "usb") return;
+    const keys = connectionProfileKeys(mode);
     localStorage.setItem(keys.url, baseUrl);
     localStorage.setItem(keys.name, pcName);
     if (mode === "local") {
@@ -480,22 +493,28 @@ function updateConnectionType() {
   if (state.pcBaseUrl) {
     try { host = new URL(state.pcBaseUrl).hostname.toLowerCase(); } catch {}
   }
+  if (state.connectionMode === "usb") {
+    connectionType.textContent = "USB Kablo";
+    return;
+  }
   const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
   connectionType.textContent = isLoopback && state.nativeMode ? "USB-C / Yerel" : isLoopback ? "Yerel / USB" : "Wi-Fi";
 }
 
 function updateConnectionModeUi() {
   const isRemote = state.connectionMode === "remote";
+  const isUsb = state.connectionMode === "usb";
   const hasSelectedPc = Boolean(state.pcBaseUrl);
   for (const button of connectionModeButtons) {
     const selected = button.dataset.connectionMode === state.connectionMode;
     button.classList.toggle("is-active", selected);
     button.setAttribute("aria-pressed", String(selected));
   }
-  pcPicker.hidden = isRemote || !state.nativeMode || hasSelectedPc;
+  pcPicker.hidden = isRemote || isUsb || !state.nativeMode || hasSelectedPc;
   remotePicker.hidden = !isRemote;
+  usbPicker.hidden = !isUsb;
   pairingForm.hidden = !hasSelectedPc;
-  pcChangeButton.hidden = !state.nativeMode || isRemote || !hasSelectedPc;
+  pcChangeButton.hidden = !state.nativeMode || isRemote || isUsb || !hasSelectedPc;
 }
 
 function updateAlternateProfileButton() {
@@ -773,16 +792,21 @@ function showPairing(message = "") {
   updateConnectionModeUi();
   pairingHeading.textContent = hasSelectedPc
     ? "Cihaz Eşleştir"
-    : state.connectionMode === "remote" ? "Uzaktan Bağlan (Tailscale)" : state.nativeMode ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
+    : state.connectionMode === "remote" ? "Uzaktan Bağlan (Tailscale)"
+      : state.connectionMode === "usb" ? "USB Kablo (Ağsız)"
+        : state.nativeMode ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
   pairingDescription.textContent = hasSelectedPc
     ? `${state.selectedPcName || new URL(state.pcBaseUrl).hostname} bilgisayarına bağlanmak için 6 haneli eşleştirme kodunu girin.`
     : state.connectionMode === "remote"
       ? "PC'nin Tailscale IP'sini veya MagicDNS adını girin. Varsayılan port 8000'dir."
-      : state.nativeMode
-        ? "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin."
-        : "Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.";
+      : state.connectionMode === "usb"
+        ? "Wi-Fi veya mobil veri gerekmez; USB kablosuyla doğrudan bilgisayara bağlanın."
+        : state.nativeMode
+          ? "Aynı yerel ağdaki PC Kontrol Merkezi'ni seçin veya IP adresini elle girin."
+          : "Telefonunuzu bu bilgisayara bağlamak için sunucu terminalindeki tek kullanımlık 6 haneli kodu girin.";
   setPairingMessage(message, message ? "error" : "");
   if (state.connectionMode === "remote") remotePcStatus.textContent = message;
+  if (state.connectionMode === "usb") usbPickerStatus.textContent = message || "USB bağlantısı için hazır. Hedef: 127.0.0.1:8000";
   pairingCode.value = "";
   updateAlternateProfileButton();
   if (hasSelectedPc) {
@@ -799,7 +823,7 @@ function showPairing(message = "") {
 function showConnectionPicker(message = "", mode = state.connectionMode, options = {}) {
   cancelProfileNetworkWork();
   state.appActive = false;
-  state.connectionMode = mode === "remote" ? "remote" : "local";
+  state.connectionMode = normalizeConnectionMode(mode);
   state.pcBaseUrl = null;
   state.selectedPcName = "";
   state.resumeProfileOnOnline = Boolean(options.autoResume);
@@ -811,11 +835,15 @@ function showConnectionPicker(message = "", mode = state.connectionMode, options
   pairingHeading.textContent = "Bağlantı / Profil Seçimi";
   pairingDescription.textContent = state.connectionMode === "remote"
     ? "Tailscale üzerinden kayıtlı profili deneyin veya PC'nin IP/MagicDNS adresini girin."
-    : "Yerel ağdaki PC'yi seçin ya da Uzaktan Bağlan (Tailscale) profiline geçin.";
+    : state.connectionMode === "usb"
+      ? "Wi-Fi veya mobil veri olmadan, USB kablosu üzerinden bilgisayara bağlanın."
+      : "Yerel ağdaki PC'yi seçin ya da diğer bağlantı profillerinden birine geçin.";
   if (state.connectionMode === "remote") {
     const profile = readConnectionProfile("remote");
     if (profile) remotePcAddress.value = profile.url;
     remotePcStatus.textContent = message || "PC ve telefonda Tailscale açık olmalı.";
+  } else if (state.connectionMode === "usb") {
+    usbPickerStatus.textContent = message || "USB bağlantısı için hazır. Hedef: 127.0.0.1:8000";
   } else {
     pcPickerStatus.textContent = message || "Yerel ağ profilinizi seçin veya yeniden tarayın.";
   }
@@ -929,6 +957,9 @@ async function discoverPcs() {
 }
 
 function connectionFailureMessage(mode = state.connectionMode) {
+  if (mode === "usb") {
+    return "USB bağlantısı kurulamadı. Kablonun takılı olduğunu, PC uygulamasının açık olduğunu ve telefonda USB Hata Ayıklama'nın etkin olduğunu kontrol edin.";
+  }
   return mode === "remote"
     ? "PC'ye ulaşılamadı. PC ve telefonda Tailscale'in açık olduğundan emin olun."
     : "Sunucuya ulaşılamadı. Aynı ağa bağlı olduğunuzu kontrol edin.";
@@ -939,7 +970,7 @@ async function connectToPc(address, name = "", mode = state.connectionMode, auto
   state.appActive = false;
   state.resumeProfileOnOnline = Boolean(automatic);
   state.showAlternateProfileShortcut = false;
-  state.connectionMode = mode === "remote" ? "remote" : "local";
+  state.connectionMode = normalizeConnectionMode(mode);
   state.pcBaseUrl = null;
   state.selectedPcName = "";
   state.emailCooldownUntil = 0;
@@ -949,13 +980,16 @@ async function connectToPc(address, name = "", mode = state.connectionMode, auto
   pairingScreen.hidden = false;
   pairingHeading.textContent = state.connectionMode === "remote"
     ? "Uzaktan Bağlan (Tailscale)"
-    : state.nativeMode ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
-  pairingDescription.textContent = "Kayıtlı bağlantı deneniyor; bu sırada ağı değiştirebilir veya denemeyi iptal edebilirsiniz.";
+    : state.connectionMode === "usb" ? "USB Kablo (Ağsız)"
+      : state.nativeMode ? "PC Bul / Bağlan" : "Cihaz Eşleştir";
+  pairingDescription.textContent = state.connectionMode === "usb"
+    ? "USB kablosu üzerinden 127.0.0.1:8000 adresine bağlanılıyor."
+    : "Kayıtlı bağlantı deneniyor; bu sırada ağı değiştirebilir veya denemeyi iptal edebilirsiniz.";
   setPairingMessage("Bağlantı deneniyor…", "info");
 
   let baseUrl;
   try {
-    baseUrl = normalizePcAddress(address);
+    baseUrl = state.connectionMode === "usb" ? USB_PC_URL : normalizePcAddress(address);
   } catch (error) {
     updateConnectionModeUi();
     if (state.connectionMode === "remote") remotePcStatus.textContent = error.message;
@@ -1024,10 +1058,11 @@ async function connectToPc(address, name = "", mode = state.connectionMode, auto
 }
 
 function selectConnectionMode(mode) {
-  if (mode !== "local" && mode !== "remote") return;
+  if (mode !== "local" && mode !== "remote" && mode !== "usb") return;
   state.resumeProfileOnOnline = false;
   state.showAlternateProfileShortcut = false;
   try { localStorage.setItem(LAST_CONNECTION_MODE_KEY, mode); } catch {}
+  state.connectionMode = mode;
   restoreScreenProfileForMode();
   const savedProfile = readConnectionProfile(mode);
   if (savedProfile) {
@@ -1133,16 +1168,25 @@ function screenProfilePreferenceKey(mode = state.connectionMode) {
 }
 
 function updateScreenQualityToggle() {
-  const isRemote = screenProfileSelect.value === "remote";
+  const isUsb = state.connectionMode === "usb";
+  const isRemote = !isUsb && screenProfileSelect.value === "remote";
   screenQualityLabel.textContent = isRemote ? "Uzak" : "Yerel";
+  screenQualityToggle.disabled = isUsb;
+  screenProfileSelect.disabled = isUsb;
   screenQualityToggle.setAttribute("aria-pressed", String(isRemote));
   screenQualityToggle.setAttribute(
     "aria-label",
-    isRemote ? "Yerel görüntü kalitesine geç" : "Uzak görüntü kalitesine geç"
+    isUsb ? "USB bağlantısında tam kalite etkin"
+      : isRemote ? "Yerel görüntü kalitesine geç" : "Uzak görüntü kalitesine geç"
   );
 }
 
 function restoreScreenProfileForMode() {
+  if (state.connectionMode === "usb") {
+    screenProfileSelect.value = "local";
+    updateScreenQualityToggle();
+    return;
+  }
   const modeProfile = readScreenPreference(screenProfilePreferenceKey());
   const legacyProfile = state.connectionMode === "local" ? readScreenPreference(SCREEN_PROFILE_KEY) : null;
   const savedProfile = modeProfile || legacyProfile;
@@ -1757,7 +1801,7 @@ async function startScreenStream() {
     if (!state.screenMonitors.length && !(await refreshScreenMonitors())) return;
     if (generation !== state.screenGeneration || !state.appActive || !isLiveTabActive()) return;
     const monitorId = Number(screenMonitorSelect.value || state.selectedMonitorId);
-    const profile = screenProfileSelect.value;
+    const profile = state.connectionMode === "usb" ? "local" : screenProfileSelect.value;
     const token = getDeviceToken();
     if (!token || !Number.isInteger(monitorId)) throw new Error("Ekran yayını için geçerli cihaz veya monitör bulunamadı.");
     try {
@@ -2972,6 +3016,7 @@ screenMonitorSelect.addEventListener("change", () => {
   void startScreenStream();
 });
 screenProfileSelect.addEventListener("change", () => {
+  if (state.connectionMode === "usb") screenProfileSelect.value = "local";
   writeScreenPreference(screenProfilePreferenceKey(), screenProfileSelect.value);
   if (state.connectionMode === "local") writeScreenPreference(SCREEN_PROFILE_KEY, screenProfileSelect.value);
   updateScreenQualityToggle();
@@ -3476,7 +3521,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=25").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=26").catch(() => {});
   }
 
   const mode = state.connectionMode;

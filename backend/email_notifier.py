@@ -25,8 +25,16 @@ DEFAULT_EMAIL_SETTINGS: dict[str, Any] = {
     "smtp_app_password": "",
     "recipient_email": "",
 }
+SMTP_PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
+    "gmail": {"smtp_host": "smtp.gmail.com", "smtp_port": 587},
+    "outlook": {"smtp_host": "smtp-mail.outlook.com", "smtp_port": 587},
+    "yandex": {"smtp_host": "smtp.yandex.com", "smtp_port": 465},
+}
 _SETTINGS_FIELDS = frozenset(DEFAULT_EMAIL_SETTINGS)
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
+_HOST_PATTERN = re.compile(
+    r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$"
+)
 
 
 class EmailSettingsError(ValueError):
@@ -95,15 +103,30 @@ class EmailSettingsStore:
                 raise EmailSettingsError("E-posta ayar dosyasının biçimi geçersiz.")
             settings[field] = value.strip()
 
-        if settings["smtp_host"] and len(settings["smtp_host"]) > 253:
-            raise EmailSettingsError("E-posta ayar dosyasının biçimi geçersiz.")
-        if settings["smtp_username"] and len(settings["smtp_username"]) > 254:
-            raise EmailSettingsError("E-posta ayar dosyasının biçimi geçersiz.")
+        if settings["smtp_host"] and not _HOST_PATTERN.fullmatch(settings["smtp_host"]):
+            raise EmailSettingsError("SMTP sunucu adresi geçersiz.")
+        if settings["smtp_username"] and (
+            len(settings["smtp_username"]) > 254
+            or not _EMAIL_PATTERN.fullmatch(settings["smtp_username"])
+        ):
+            raise EmailSettingsError("Gönderici e-posta adresi geçersiz.")
+        if not settings["recipient_email"] and settings["smtp_username"]:
+            settings["recipient_email"] = settings["smtp_username"]
         if settings["recipient_email"] and (
             len(settings["recipient_email"]) > 254
             or not _EMAIL_PATTERN.fullmatch(settings["recipient_email"])
         ):
             raise EmailSettingsError("E-posta alıcısı geçersiz.")
+        if settings["smtp_enabled"] and not all(
+            settings[field]
+            for field in (
+                "smtp_host",
+                "smtp_username",
+                "smtp_app_password",
+                "recipient_email",
+            )
+        ):
+            raise EmailSettingsError("E-posta gönderimi için SMTP alanlarını tamamlayın.")
         return settings
 
     def _persist(self, settings: dict[str, Any]) -> None:
@@ -193,20 +216,53 @@ class EmailNotifier:
             self._last_send_at = now
 
         message = self._build_message(settings, pairing_code, tailscale_ip, sent_at or datetime.now(UTC))
+        self._deliver_message(settings, message)
+        return self.COOLDOWN_SECONDS
+
+    def send_test_email(self) -> str:
+        """Send a harmless test message to the saved recipient."""
         try:
-            with smtplib.SMTP(
-                settings["smtp_host"],
-                settings["smtp_port"],
-                timeout=self.SMTP_TIMEOUT_SECONDS,
-            ) as smtp:
-                smtp.ehlo()
-                smtp.starttls(context=ssl.create_default_context())
-                smtp.ehlo()
+            settings = self.settings_store.load()
+        except EmailSettingsError:
+            raise EmailNotConfigured("E-posta gönderimi yapılandırılmamış.") from None
+        if not is_email_configured(settings):
+            raise EmailNotConfigured("E-posta gönderimi yapılandırılmamış.")
+
+        message = EmailMessage()
+        message["Subject"] = "PC Kontrol Merkezi · Test E-postası"
+        message["From"] = settings["smtp_username"]
+        message["To"] = settings["recipient_email"]
+        message.set_content(
+            "Merhaba,\n\n"
+            "PC Kontrol Merkezi e-posta ayarlarınız doğru çalışıyor.\n"
+        )
+        self._deliver_message(settings, message)
+        return mask_email_address(settings["recipient_email"])
+
+    def _deliver_message(self, settings: dict[str, Any], message: EmailMessage) -> None:
+        try:
+            if settings["smtp_port"] == 465:
+                smtp_context = smtplib.SMTP_SSL(
+                    settings["smtp_host"],
+                    settings["smtp_port"],
+                    timeout=self.SMTP_TIMEOUT_SECONDS,
+                    context=ssl.create_default_context(),
+                )
+            else:
+                smtp_context = smtplib.SMTP(
+                    settings["smtp_host"],
+                    settings["smtp_port"],
+                    timeout=self.SMTP_TIMEOUT_SECONDS,
+                )
+            with smtp_context as smtp:
+                if settings["smtp_port"] != 465:
+                    smtp.ehlo()
+                    smtp.starttls(context=ssl.create_default_context())
+                    smtp.ehlo()
                 smtp.login(settings["smtp_username"], settings["smtp_app_password"])
                 smtp.send_message(message)
         except (OSError, UnicodeError, ValueError, smtplib.SMTPException):
             raise EmailDeliveryError("E-posta gönderilemedi. SMTP ayarlarını kontrol edin.") from None
-        return self.COOLDOWN_SECONDS
 
     def _remaining_seconds(self, now: float | None = None) -> int:
         with self._lock:

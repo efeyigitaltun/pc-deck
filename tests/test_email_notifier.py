@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from backend.email_notifier import (
+    SMTP_PROVIDER_PRESETS,
     EmailNotConfigured,
     EmailNotifier,
     EmailRateLimited,
@@ -72,6 +73,55 @@ class EmailNotifierTests(unittest.TestCase):
             notifier.send_pairing_code("123456", None)
 
         self.assertEqual(smtp.send_message.call_count, 2)
+
+    def test_smtp_provider_presets_match_supported_services(self) -> None:
+        self.assertEqual(SMTP_PROVIDER_PRESETS["gmail"], {
+            "smtp_host": "smtp.gmail.com",
+            "smtp_port": 587,
+        })
+        self.assertEqual(SMTP_PROVIDER_PRESETS["outlook"], {
+            "smtp_host": "smtp-mail.outlook.com",
+            "smtp_port": 587,
+        })
+        self.assertEqual(SMTP_PROVIDER_PRESETS["yandex"], {
+            "smtp_host": "smtp.yandex.com",
+            "smtp_port": 465,
+        })
+
+    def test_blank_recipient_defaults_to_sender_and_validates_sender(self) -> None:
+        saved = self.store.save({**self.settings, "recipient_email": ""})
+        self.assertEqual(saved["recipient_email"], "pc@example.com")
+        with self.assertRaises(EmailSettingsError):
+            self.store.save({**self.settings, "smtp_username": "not-an-email"})
+
+    def test_yandex_ssl_port_uses_implicit_tls(self) -> None:
+        self.store.save({**self.settings, "smtp_host": "smtp.yandex.com", "smtp_port": 465})
+        smtp = Mock()
+        smtp.__enter__ = Mock(return_value=smtp)
+        smtp.__exit__ = Mock(return_value=False)
+
+        with patch("backend.email_notifier.smtplib.SMTP_SSL", return_value=smtp) as smtp_factory:
+            EmailNotifier(self.store).send_pairing_code("123456", None)
+
+        self.assertEqual(smtp_factory.call_args.args[:2], ("smtp.yandex.com", 465))
+        smtp.starttls.assert_not_called()
+        smtp.login.assert_called_once_with("pc@example.com", "never-return-this-secret")
+        smtp.send_message.assert_called_once()
+
+    def test_test_email_uses_saved_recipient_without_pairing_code(self) -> None:
+        self.store.save(self.settings)
+        smtp = Mock()
+        smtp.__enter__ = Mock(return_value=smtp)
+        smtp.__exit__ = Mock(return_value=False)
+
+        with patch("backend.email_notifier.smtplib.SMTP", return_value=smtp):
+            recipient = EmailNotifier(self.store).send_test_email()
+
+        self.assertEqual(recipient, "o***@example.com")
+        message = smtp.send_message.call_args.args[0]
+        self.assertEqual(message["To"], "owner@example.com")
+        self.assertIn("test", message["Subject"].casefold())
+        self.assertNotIn("123456", message.get_body().get_content())
 
     def test_missing_or_disabled_settings_fail_without_opening_smtp(self) -> None:
         notifier = EmailNotifier(self.store)

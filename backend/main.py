@@ -35,6 +35,7 @@ from .email_notifier import (
     EmailDeliveryError,
     EmailNotConfigured,
     EmailRateLimited,
+    EmailSettingsError,
     email_notifier,
 )
 from .input_control import InputControlError, InputController
@@ -124,6 +125,15 @@ class DeckSaveRequest(BaseModel):
 
 class VirtualDisplayToggleRequest(BaseModel):
     enabled: bool
+
+
+class EmailSettingsUpdateRequest(BaseModel):
+    smtp_enabled: bool
+    smtp_host: str
+    smtp_port: int
+    smtp_username: str
+    smtp_app_password: str = ""
+    recipient_email: str = ""
 
 
 def get_local_ips() -> list[str]:
@@ -259,6 +269,82 @@ def bearer_token(authorization: str | None) -> str | None:
 @app.get("/api/auth/email-status")
 async def get_email_status() -> dict[str, Any]:
     return email_notifier.status()
+
+
+def _require_email_settings_session(authorization: str | None) -> None:
+    if not auth_manager.is_valid(bearer_token(authorization)):
+        raise HTTPException(status_code=401, detail="Geçersiz veya kaldırılmış cihaz yetkisi.")
+
+
+def _email_settings_response(settings: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "smtp_enabled": settings["smtp_enabled"],
+        "smtp_host": settings["smtp_host"],
+        "smtp_port": settings["smtp_port"],
+        "smtp_username": settings["smtp_username"],
+        "recipient_email": settings["recipient_email"],
+        "has_password": bool(settings["smtp_app_password"]),
+    }
+
+
+@app.get("/api/settings/email")
+async def get_email_settings(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_email_settings_session(authorization)
+    try:
+        settings = email_notifier.settings_store.load()
+    except EmailSettingsError as exc:
+        logger.warning("E-posta ayarları okunamadı: %s", exc)
+        raise HTTPException(status_code=500, detail="E-posta ayarları okunamadı.") from exc
+    return _email_settings_response(settings)
+
+
+@app.put("/api/settings/email")
+async def save_email_settings(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_email_settings_session(authorization)
+    try:
+        payload = EmailSettingsUpdateRequest(**await request.json())
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="E-posta ayarları geçersiz.") from exc
+
+    store = email_notifier.settings_store
+    try:
+        existing = store.load()
+    except EmailSettingsError as exc:
+        logger.warning("Mevcut e-posta ayarları okunamadı: %s", exc)
+        raise HTTPException(status_code=500, detail="Mevcut e-posta ayarları okunamadı.") from exc
+
+    settings = {
+        "smtp_enabled": payload.smtp_enabled,
+        "smtp_host": payload.smtp_host,
+        "smtp_port": payload.smtp_port,
+        "smtp_username": payload.smtp_username,
+        "smtp_app_password": payload.smtp_app_password.strip() or existing["smtp_app_password"],
+        "recipient_email": payload.recipient_email,
+    }
+    try:
+        saved = store.save(settings)
+    except EmailSettingsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _email_settings_response(saved)
+
+
+@app.post("/api/settings/email/test")
+async def send_email_settings_test(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_email_settings_session(authorization)
+    try:
+        recipient_masked = await asyncio.to_thread(email_notifier.send_test_email)
+    except EmailNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Önce e-posta ayarlarını tamamlayın.") from exc
+    except EmailDeliveryError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"sent": True, "recipient_masked": recipient_masked}
 
 
 @app.post("/api/auth/send-code-email")

@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=24">
+    <link rel="stylesheet" href="/style.css?v=25">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -54,6 +54,7 @@
           <p id="pairing-message" class="form-message" role="status" aria-live="polite"></p>
           <button id="email-code-send" class="email-code-button" type="button" tabindex="-1" hidden>Kodu E-postama Gönder</button>
           <p id="email-send-status" class="muted email-send-status" role="status" aria-live="polite" hidden></p>
+          <p id="email-code-hint" class="muted email-code-hint" hidden>Uzaktan kod almak için PC tepsisinden veya bağlıyken Ayarlar'dan e-posta tanımlayın.</p>
         </form>
         <button id="pairing-cancel-button" class="pc-change-button connection-cancel-button" type="button" hidden>İptal / Ağ Değiştir</button>
         <button id="alternate-profile-button" class="alternate-profile-button" type="button" tabindex="-1" hidden></button>
@@ -80,6 +81,9 @@
             <span id="wake-label">Ekranı açık tut</span>
             <button id="wake-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="wake-label" title="Ekranı açık tut"><span class="switch-thumb"></span></button>
           </div>
+          <button id="email-settings-open" class="icon-button email-settings-open" type="button" title="E-posta ayarları" aria-label="E-posta ayarları">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 100 7.6 3.8 3.8 0 000-7.6z" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.8 7.8 0 000-3l1.5-1.2-1.5-2.6-1.9.6a7.5 7.5 0 00-2.6-1.5L14.6 4h-3l-.3 1.8a7.5 7.5 0 00-2.6 1.5l-1.9-.6-1.5 2.6 1.5 1.2a7.8 7.8 0 000 3l-1.5 1.2 1.5 2.6 1.9-.6a7.5 7.5 0 002.6 1.5l.3 1.8h3l.3-1.8a7.5 7.5 0 002.6-1.5l1.9.6 1.5-2.6z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          </button>
           <button id="connection-open-button" class="icon-button connection-open-button" type="button" title="Bağlantı profili seç">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="6" cy="12" r="2.2" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="6" r="2.2" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/><path d="m8 11 7.8-4m-7.8 6 7.8 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             <span class="sr-only">Bağlantı profili seç</span>
@@ -279,6 +283,40 @@
         </form>
       </dialog>
 
+      <dialog id="email-settings-dialog" class="editor-dialog email-settings-dialog" aria-labelledby="email-settings-heading">
+        <div class="sheet-header">
+          <div><p class="eyebrow">BAĞLI BİLGİSAYAR</p><h2 id="email-settings-heading">E-posta ile Kod Alma</h2></div>
+          <button id="email-settings-close" class="icon-button" type="button" aria-label="E-posta ayarlarını kapat"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+        </div>
+        <section class="email-settings-card">
+          <p class="muted email-settings-description">Eşleştirme kodlarını bu bilgisayardan e-posta ile alabilmek için SMTP bilgilerini kaydedin.</p>
+          <form id="email-settings-form" class="email-settings-form">
+            <label for="email-provider">Sağlayıcı</label>
+            <select id="email-provider" name="provider">
+              <option value="gmail">Gmail</option>
+              <option value="outlook">Outlook / Hotmail</option>
+              <option value="yandex">Yandex</option>
+              <option value="custom">Özel SMTP</option>
+            </select>
+            <label for="email-smtp-host">SMTP sunucusu</label>
+            <input id="email-smtp-host" name="smtp_host" type="text" maxlength="253" autocomplete="off">
+            <label for="email-smtp-port">SMTP portu</label>
+            <input id="email-smtp-port" name="smtp_port" type="number" min="1" max="65535" inputmode="numeric">
+            <label class="email-enabled-option" for="email-smtp-enabled"><input id="email-smtp-enabled" name="smtp_enabled" type="checkbox"> E-posta ile kod gönderimini etkinleştir</label>
+            <label for="email-smtp-username">Gönderici E-posta</label>
+            <input id="email-smtp-username" name="smtp_username" type="email" maxlength="254" autocomplete="email">
+            <label for="email-smtp-password">Uygulama Şifresi</label>
+            <div class="email-password-row"><input id="email-smtp-password" name="smtp_app_password" type="password" maxlength="512" autocomplete="new-password" placeholder="Boş bırakılırsa kayıtlı şifre korunur"><button id="email-password-toggle" class="email-password-toggle" type="button" aria-pressed="false">Göster</button></div>
+            <p id="email-password-state" class="input-hint">Kayıtlı şifre boş bırakılırsa korunur.</p>
+            <label for="email-recipient">Alıcı E-posta (isteğe bağlı)</label>
+            <input id="email-recipient" name="recipient_email" type="email" maxlength="254" autocomplete="email" placeholder="Boşsa gönderici adresi kullanılır">
+            <p class="email-settings-note">Gmail için normal şifre yerine Google Hesabı → Güvenlik → Uygulama Şifreleri bölümünden alınan 16 haneli şifreyi girin.</p>
+            <div class="email-settings-actions"><button class="primary-button" type="submit">Kaydet</button><button id="email-settings-test" class="email-test-button" type="button">Test Maili Gönder</button></div>
+            <p id="email-settings-message" class="form-message" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+      </dialog>
+
       <aside id="timer-pill" class="timer-pill" data-corner="bottom-right" aria-label="Aktif kapatma zamanlayıcısı" hidden>
         <div class="timer-pill-main"><div id="timer-pill-handle" class="timer-pill-handle" role="button" tabindex="0" aria-label="Kapsülü sürükleyip köşeye taşı"><span class="drag-grip" aria-hidden="true">⠿</span><span class="timer-pill-mode-wrap"><span class="timer-pill-caption">KAPATMA</span><strong id="timer-pill-mode">Normal</strong></span></div><strong id="timer-countdown" class="timer-countdown" aria-live="off">--:--</strong></div>
         <div class="timer-pill-actions"><button type="button" data-timer-action="extend">+5 dk</button><button type="button" data-timer-action="cancel">İptal</button></div>
@@ -291,6 +329,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=24" defer></script>
+    <script src="/app.js?v=25" defer></script>
   </body>
 </html>

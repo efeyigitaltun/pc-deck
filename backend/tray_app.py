@@ -19,6 +19,8 @@ from PIL import Image, ImageDraw
 from backend.auth import auth_manager, regenerate_pairing_code
 from backend.discovery import get_local_ipv4, get_tailscale_ip
 from backend.email_notifier import (
+    DEFAULT_EMAIL_SETTINGS,
+    SMTP_PROVIDER_PRESETS,
     EmailDeliveryError,
     EmailNotConfigured,
     EmailRateLimited,
@@ -38,6 +40,8 @@ HOST = "0.0.0.0"
 PORT = 8000
 logger = logging.getLogger(__name__)
 _active_tray_icon: pystray.Icon | None = None
+_email_settings_window_lock = threading.Lock()
+_email_settings_window_open = False
 
 
 def configure_standard_streams() -> None:
@@ -275,21 +279,223 @@ def send_pairing_code_email_in_background(icon: pystray.Icon) -> None:
     ).start()
 
 
-def open_email_settings(icon: pystray.Icon, _: pystray.MenuItem | None = None) -> None:
+def _show_email_settings_window(icon: pystray.Icon) -> None:
+    import tkinter as tk
+    from tkinter import ttk
+
     try:
-        settings_path = email_settings_store.ensure_file()
-        if os.name == "nt":
-            startfile = getattr(os, "startfile", None)
-            if not callable(startfile):
-                raise OSError("Default JSON editor is unavailable.")
-            startfile(str(settings_path))
-        else:
-            webbrowser.open(settings_path.resolve().as_uri())
-    except (EmailSettingsError, OSError, webbrowser.Error):
-        logger.warning("E-posta ayar dosyası açılamadı.")
-        icon.notify("E-posta ayar dosyası açılamadı.", "PC Kontrol Merkezi")
-        return
-    icon.notify("E-posta ayarlarını düzenleyip kaydedin.", "PC Kontrol Merkezi")
+        settings = email_settings_store.load()
+    except EmailSettingsError:
+        settings = dict(DEFAULT_EMAIL_SETTINGS)
+
+    root = tk.Tk()
+    root.title("E-posta Ayarları")
+    root.geometry("480x690")
+    root.minsize(430, 620)
+    root.configure(background="#101216")
+    root.resizable(True, True)
+
+    style = ttk.Style(root)
+    if "clam" in style.theme_names():
+        style.theme_use("clam")
+    style.configure("TFrame", background="#101216")
+    style.configure("TLabel", background="#101216", foreground="#eceef4", font=("Segoe UI", 10))
+    style.configure("Muted.TLabel", foreground="#a1a7b2", font=("Segoe UI", 9))
+    style.configure("Title.TLabel", foreground="#f4f5f8", font=("Segoe UI", 18, "bold"))
+    style.configure("TCheckbutton", background="#101216", foreground="#eceef4")
+    style.configure("TEntry", fieldbackground="#1b1e24", foreground="#f4f5f8")
+    style.configure("TCombobox", fieldbackground="#1b1e24", foreground="#f4f5f8")
+    style.configure("TButton", padding=(12, 8), font=("Segoe UI", 9, "bold"))
+    style.configure("Primary.TButton", background="#596bd5", foreground="#ffffff")
+
+    frame = ttk.Frame(root, padding=(24, 22))
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text="E-posta Ayarları", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(
+        frame,
+        text="Eşleştirme kodlarını güvenli şekilde e-posta ile alın.",
+        style="Muted.TLabel",
+        wraplength=420,
+    ).pack(anchor="w", pady=(4, 16))
+
+    provider_by_host = {
+        preset["smtp_host"]: name
+        for name, preset in SMTP_PROVIDER_PRESETS.items()
+    }
+    provider_names = {
+        "gmail": "Gmail",
+        "outlook": "Outlook / Hotmail",
+        "yandex": "Yandex",
+    }
+    provider_var = tk.StringVar(
+        value=provider_names.get(provider_by_host.get(settings["smtp_host"]), "Özel SMTP")
+    )
+    host_var = tk.StringVar(value=settings["smtp_host"])
+    port_var = tk.StringVar(value=str(settings["smtp_port"]))
+    enabled_var = tk.BooleanVar(value=settings["smtp_enabled"])
+    sender_var = tk.StringVar(value=settings["smtp_username"])
+    password_var = tk.StringVar()
+    recipient_var = tk.StringVar(value=settings["recipient_email"])
+    status_var = tk.StringVar()
+    password_state_var = tk.StringVar(
+        value="Kayıtlı şifre boş bırakılırsa korunur."
+        if settings["smtp_app_password"]
+        else "Uygulama şifresi bu bilgisayarda yerel olarak saklanır."
+    )
+
+    def add_labeled_widget(label: str, widget: tk.Widget, *, pady: int = 7) -> None:
+        ttk.Label(frame, text=label).pack(anchor="w", pady=(pady, 4))
+        widget.pack(fill="x")
+
+    provider = ttk.Combobox(
+        frame,
+        textvariable=provider_var,
+        values=("Gmail", "Outlook / Hotmail", "Yandex", "Özel SMTP"),
+        state="readonly",
+    )
+    add_labeled_widget("Sağlayıcı", provider, pady=0)
+
+    def apply_provider_preset(_: Any = None) -> None:
+        selected = provider_var.get()
+        preset_key = next(
+            (key for key, label in provider_names.items() if label == selected),
+            None,
+        )
+        if preset_key:
+            preset = SMTP_PROVIDER_PRESETS[preset_key]
+            host_var.set(preset["smtp_host"])
+            port_var.set(str(preset["smtp_port"]))
+
+    provider.bind("<<ComboboxSelected>>", apply_provider_preset)
+
+    add_labeled_widget("SMTP sunucusu", ttk.Entry(frame, textvariable=host_var))
+    add_labeled_widget(
+        "SMTP portu (Yandex için 465 veya 587)",
+        ttk.Entry(frame, textvariable=port_var),
+    )
+    ttk.Checkbutton(
+        frame,
+        text="E-posta ile kod gönderimini etkinleştir",
+        variable=enabled_var,
+    ).pack(anchor="w", pady=(12, 4))
+    add_labeled_widget("Gönderici E-posta", ttk.Entry(frame, textvariable=sender_var))
+
+    password_row = ttk.Frame(frame)
+    password_entry = ttk.Entry(password_row, textvariable=password_var, show="•")
+    password_entry.pack(side="left", fill="x", expand=True)
+
+    def toggle_password_visibility() -> None:
+        password_entry.configure(show="" if password_entry.cget("show") else "•")
+
+    ttk.Button(password_row, text="Göster / Gizle", command=toggle_password_visibility).pack(
+        side="left", padx=(8, 0)
+    )
+    add_labeled_widget("Uygulama Şifresi", password_row)
+    ttk.Label(frame, textvariable=password_state_var, style="Muted.TLabel").pack(
+        anchor="w", pady=(3, 0)
+    )
+    add_labeled_widget("Alıcı E-posta (boşsa gönderici kullanılır)", ttk.Entry(frame, textvariable=recipient_var))
+    ttk.Label(
+        frame,
+        text=(
+            "Gmail için normal şifre yerine Google Hesabı → Güvenlik → "
+            "Uygulama Şifreleri bölümünden alınan 16 haneli şifreyi girin."
+        ),
+        style="Muted.TLabel",
+        wraplength=420,
+        justify="left",
+    ).pack(anchor="w", pady=(12, 8))
+    ttk.Label(frame, textvariable=status_var, wraplength=420).pack(anchor="w", pady=(3, 8))
+
+    def save_current_settings() -> dict[str, Any]:
+        existing = email_settings_store.load()
+        return email_settings_store.save({
+            "smtp_enabled": enabled_var.get(),
+            "smtp_host": host_var.get(),
+            "smtp_port": int(port_var.get()),
+            "smtp_username": sender_var.get(),
+            "smtp_app_password": password_var.get().strip() or existing["smtp_app_password"],
+            "recipient_email": recipient_var.get(),
+        })
+
+    def save_settings() -> None:
+        try:
+            saved = save_current_settings()
+        except (EmailSettingsError, ValueError) as exc:
+            status_var.set(str(exc))
+            return
+        password_var.set("")
+        password_state_var.set(
+            "Kayıtlı şifre boş bırakılırsa korunur."
+            if saved["smtp_app_password"]
+            else "Uygulama şifresi bu bilgisayarda yerel olarak saklanır."
+        )
+        status_var.set("E-posta ayarları kaydedildi.")
+
+    buttons = ttk.Frame(frame)
+    buttons.pack(fill="x", pady=(5, 0))
+    test_button = ttk.Button(buttons, text="Test E-postası Gönder")
+
+    def send_test_email() -> None:
+        try:
+            save_current_settings()
+        except (EmailSettingsError, ValueError) as exc:
+            status_var.set(str(exc))
+            return
+        password_var.set("")
+        status_var.set("Test e-postası gönderiliyor…")
+        test_button.state(["disabled"])
+
+        def deliver() -> None:
+            try:
+                recipient = email_notifier.send_test_email()
+                message = f"Test e-postası gönderildi: {recipient}"
+            except (EmailNotConfigured, EmailDeliveryError, EmailSettingsError) as exc:
+                message = str(exc)
+            except Exception:
+                logger.exception("Test e-postası gönderilemedi")
+                message = "Test e-postası gönderilemedi. SMTP ayarlarını kontrol edin."
+
+            def finish() -> None:
+                status_var.set(message)
+                test_button.state(["!disabled"])
+
+            try:
+                root.after(0, finish)
+            except tk.TclError:
+                pass
+
+        threading.Thread(target=deliver, name="pc-deck-email-test", daemon=True).start()
+
+    test_button.configure(command=send_test_email)
+    ttk.Button(buttons, text="Kaydet", style="Primary.TButton", command=save_settings).pack(
+        side="left", fill="x", expand=True, padx=(0, 5)
+    )
+    test_button.pack(side="left", fill="x", expand=True, padx=(5, 0))
+    root.protocol("WM_DELETE_WINDOW", root.destroy)
+    root.mainloop()
+
+
+def open_email_settings(icon: pystray.Icon, _: pystray.MenuItem | None = None) -> None:
+    global _email_settings_window_open
+    with _email_settings_window_lock:
+        if _email_settings_window_open:
+            icon.notify("E-posta Ayarları penceresi zaten açık.", "PC Kontrol Merkezi")
+            return
+        _email_settings_window_open = True
+
+    def show_window() -> None:
+        global _email_settings_window_open
+        try:
+            _show_email_settings_window(icon)
+        except Exception:
+            logger.exception("E-posta ayarları penceresi açılamadı")
+            icon.notify("E-posta Ayarları penceresi açılamadı.", "PC Kontrol Merkezi")
+        finally:
+            with _email_settings_window_lock:
+                _email_settings_window_open = False
+
+    threading.Thread(target=show_window, name="pc-deck-email-settings", daemon=True).start()
 
 
 def _connected_device_menu_items() -> list[pystray.MenuItem]:

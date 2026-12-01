@@ -18,6 +18,11 @@ const SCREEN_FIT_KEY = "pc-kontrol-screen-fit";
 const DEFAULT_SENSITIVITY = 2.0;
 const FETCH_TIMEOUT_MS = 3500;
 const WEBSOCKET_CONNECT_TIMEOUT_MS = 4000;
+const SMTP_PROVIDER_PRESETS = Object.freeze({
+  gmail: { smtp_host: "smtp.gmail.com", smtp_port: 587 },
+  outlook: { smtp_host: "smtp-mail.outlook.com", smtp_port: 587 },
+  yandex: { smtp_host: "smtp.yandex.com", smtp_port: 465 },
+});
 
 const pairingScreen = document.querySelector("#pairing-screen");
 const appShell = document.querySelector("#app-shell");
@@ -35,6 +40,22 @@ const remotePcAddress = document.querySelector("#remote-pc-address");
 const remotePcStatus = document.querySelector("#remote-pc-status");
 const emailCodeSendButton = document.querySelector("#email-code-send");
 const emailSendStatus = document.querySelector("#email-send-status");
+const emailCodeHint = document.querySelector("#email-code-hint");
+const emailSettingsOpenButton = document.querySelector("#email-settings-open");
+const emailSettingsDialog = document.querySelector("#email-settings-dialog");
+const emailSettingsCloseButton = document.querySelector("#email-settings-close");
+const emailSettingsForm = document.querySelector("#email-settings-form");
+const emailProviderSelect = document.querySelector("#email-provider");
+const emailSmtpHost = document.querySelector("#email-smtp-host");
+const emailSmtpPort = document.querySelector("#email-smtp-port");
+const emailSmtpEnabled = document.querySelector("#email-smtp-enabled");
+const emailSmtpUsername = document.querySelector("#email-smtp-username");
+const emailSmtpPassword = document.querySelector("#email-smtp-password");
+const emailPasswordToggle = document.querySelector("#email-password-toggle");
+const emailPasswordState = document.querySelector("#email-password-state");
+const emailRecipient = document.querySelector("#email-recipient");
+const emailSettingsTestButton = document.querySelector("#email-settings-test");
+const emailSettingsMessage = document.querySelector("#email-settings-message");
 const pairingCancelButton = document.querySelector("#pairing-cancel-button");
 const alternateProfileButton = document.querySelector("#alternate-profile-button");
 const pcDiscoverButton = document.querySelector("#pc-discover");
@@ -136,6 +157,7 @@ const state = {
   emailCooldownUntil: 0,
   emailCountdownTimer: null,
   emailRecipientMasked: "",
+  emailSettingsBusy: false,
   emailStatusMessage: "",
   emailStatusKind: "",
   heartbeatTimer: null,
@@ -486,7 +508,7 @@ function updateAlternateProfileButton() {
     : "Yerel Ağ Profili ile Dene";
 }
 
-function hideEmailControls() {
+function hideEmailControls(showSetupHint = false) {
   state.emailConfigured = false;
   state.emailBusy = false;
   state.emailRecipientMasked = "";
@@ -497,6 +519,7 @@ function hideEmailControls() {
   emailCodeSendButton.disabled = false;
   emailCodeSendButton.textContent = "Kodu E-postama Gönder";
   emailSendStatus.hidden = true;
+  emailCodeHint.hidden = !showSetupHint;
   emailSendStatus.textContent = "";
   window.clearInterval(state.emailCountdownTimer);
   state.emailCountdownTimer = null;
@@ -541,10 +564,11 @@ async function refreshEmailStatus() {
     const status = await response.json();
     if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     if (status.configured !== true) {
-      hideEmailControls();
+      hideEmailControls(true);
       return;
     }
     state.emailConfigured = true;
+    emailCodeHint.hidden = true;
     state.emailRecipientMasked = typeof status.recipient_masked === "string" ? status.recipient_masked : "";
     state.emailCooldownUntil = Date.now() + Math.max(0, Number(status.remaining_seconds) || 0) * 1000;
     state.emailStatusMessage = state.emailRecipientMasked
@@ -554,7 +578,7 @@ async function refreshEmailStatus() {
     if (state.emailCooldownUntil > Date.now()) startEmailCountdown();
     else renderEmailControls();
   } catch {
-    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) hideEmailControls();
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) hideEmailControls(true);
   }
 }
 
@@ -596,6 +620,143 @@ async function sendPairingCodeEmail() {
     if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
       state.emailBusy = false;
       renderEmailControls();
+    }
+  }
+}
+
+function setEmailSettingsMessage(message, kind = "") {
+  emailSettingsMessage.textContent = message;
+  emailSettingsMessage.dataset.kind = kind;
+}
+
+function setEmailSettingsBusy(busy) {
+  state.emailSettingsBusy = busy;
+  emailSettingsForm.querySelector('button[type="submit"]').disabled = busy;
+  emailSettingsTestButton.disabled = busy;
+}
+
+function emailProviderForHost(host) {
+  return Object.entries(SMTP_PROVIDER_PRESETS)
+    .find(([, preset]) => preset.smtp_host === host)?.[0] || "custom";
+}
+
+function applyEmailProviderPreset() {
+  const preset = SMTP_PROVIDER_PRESETS[emailProviderSelect.value];
+  if (!preset) return;
+  emailSmtpHost.value = preset.smtp_host;
+  emailSmtpPort.value = String(preset.smtp_port);
+}
+
+async function loadEmailSettings() {
+  const baseUrl = state.pcBaseUrl;
+  const generation = state.profileGeneration;
+  if (!baseUrl) return;
+  if (!emailSettingsDialog.open) openDialog(emailSettingsDialog);
+  setEmailSettingsMessage("E-posta ayarları yükleniyor…", "info");
+  try {
+    const response = await fetchWithTimeout(apiUrl("/api/settings/email", baseUrl), {
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (!response.ok) throw new Error(await readError(response, "E-posta ayarları alınamadı."));
+    const settings = await response.json();
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    emailProviderSelect.value = emailProviderForHost(settings.smtp_host);
+    emailSmtpHost.value = settings.smtp_host || "";
+    emailSmtpPort.value = String(settings.smtp_port || 587);
+    emailSmtpEnabled.checked = settings.smtp_enabled === true;
+    emailSmtpUsername.value = settings.smtp_username || "";
+    emailSmtpPassword.value = "";
+    emailRecipient.value = settings.recipient_email || "";
+    emailPasswordState.textContent = settings.has_password === true
+      ? "Kayıtlı şifre boş bırakılırsa korunur."
+      : "Henüz uygulama şifresi kaydedilmedi.";
+    setEmailSettingsMessage("Ayarları düzenleyip kaydedebilirsiniz.", "info");
+  } catch (error) {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      setEmailSettingsMessage(error.message || "E-posta ayarları alınamadı.", "error");
+    }
+  }
+}
+
+function emailSettingsPayload() {
+  return {
+    smtp_enabled: emailSmtpEnabled.checked,
+    smtp_host: emailSmtpHost.value.trim(),
+    smtp_port: Number(emailSmtpPort.value),
+    smtp_username: emailSmtpUsername.value.trim(),
+    smtp_app_password: emailSmtpPassword.value,
+    recipient_email: emailRecipient.value.trim(),
+  };
+}
+
+async function persistEmailSettings(baseUrl, generation) {
+  const response = await fetchWithTimeout(apiUrl("/api/settings/email", baseUrl), {
+    method: "PUT",
+    headers: authHeaders(true),
+    body: JSON.stringify(emailSettingsPayload()),
+    cache: "no-store",
+  });
+  if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return null;
+  if (!response.ok) throw new Error(await readError(response, "E-posta ayarları kaydedilemedi."));
+  const settings = await response.json();
+  emailSmtpPassword.value = "";
+  emailPasswordState.textContent = settings.has_password === true
+    ? "Kayıtlı şifre boş bırakılırsa korunur."
+    : "Henüz uygulama şifresi kaydedilmedi.";
+  return settings;
+}
+
+async function saveEmailSettings() {
+  if (!state.pcBaseUrl || state.emailSettingsBusy) return false;
+  const baseUrl = state.pcBaseUrl;
+  const generation = state.profileGeneration;
+  setEmailSettingsBusy(true);
+  setEmailSettingsMessage("E-posta ayarları kaydediliyor…", "info");
+  try {
+    const settings = await persistEmailSettings(baseUrl, generation);
+    if (!settings) return false;
+    setEmailSettingsMessage("E-posta ayarları kaydedildi.", "success");
+    return true;
+  } catch (error) {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      setEmailSettingsMessage(error.message || "E-posta ayarları kaydedilemedi.", "error");
+    }
+    return false;
+  } finally {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      setEmailSettingsBusy(false);
+    }
+  }
+}
+
+async function testEmailSettings() {
+  if (!state.pcBaseUrl || state.emailSettingsBusy) return;
+  const baseUrl = state.pcBaseUrl;
+  const generation = state.profileGeneration;
+  setEmailSettingsBusy(true);
+  setEmailSettingsMessage("Ayarlar kaydediliyor ve test e-postası gönderiliyor…", "info");
+  try {
+    const settings = await persistEmailSettings(baseUrl, generation);
+    if (!settings) return;
+    const response = await fetchWithTimeout(apiUrl("/api/settings/email/test", baseUrl), {
+      method: "POST",
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (!response.ok) throw new Error(await readError(response, "Test e-postası gönderilemedi."));
+    const result = await response.json();
+    const recipient = result.recipient_masked ? ` (${result.recipient_masked})` : "";
+    setEmailSettingsMessage(`Test e-postası gönderildi${recipient}.`, "success");
+  } catch (error) {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      setEmailSettingsMessage(error.message || "Test e-postası gönderilemedi.", "error");
+    }
+  } finally {
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+      setEmailSettingsBusy(false);
     }
   }
 }
@@ -3118,6 +3279,20 @@ pcChangeButton.addEventListener("click", () => {
 });
 connectionOpenButton.addEventListener("click", () => openConnectionPicker());
 emailCodeSendButton.addEventListener("click", () => void sendPairingCodeEmail());
+emailSettingsOpenButton.addEventListener("click", () => void loadEmailSettings());
+emailSettingsCloseButton.addEventListener("click", () => emailSettingsDialog.close());
+emailProviderSelect.addEventListener("change", applyEmailProviderPreset);
+emailPasswordToggle.addEventListener("click", () => {
+  const visible = emailSmtpPassword.type === "password";
+  emailSmtpPassword.type = visible ? "text" : "password";
+  emailPasswordToggle.textContent = visible ? "Gizle" : "Göster";
+  emailPasswordToggle.setAttribute("aria-pressed", String(visible));
+});
+emailSettingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void saveEmailSettings();
+});
+emailSettingsTestButton.addEventListener("click", () => void testEmailSettings());
 pairingCancelButton.addEventListener("click", cancelConnectionAttempt);
 connectionCancelButton.addEventListener("click", cancelConnectionAttempt);
 alternateProfileButton.addEventListener("click", () => {
@@ -3301,7 +3476,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=24").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=25").catch(() => {});
   }
 
   const mode = state.connectionMode;

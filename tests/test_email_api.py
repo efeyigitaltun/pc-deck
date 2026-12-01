@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 
@@ -21,6 +21,11 @@ class EmailApiTests(unittest.IsolatedAsyncioTestCase):
         self.auth = PairingAuth(Path(self.temp_dir.name) / "paired_devices.json")
         self.store = EmailSettingsStore(Path(self.temp_dir.name) / "email_settings.json")
         self.notifier = EmailNotifier(self.store)
+        pairing_code = self.auth.pairing_code
+        assert pairing_code is not None
+        self.token = self.auth.pair(pairing_code, "trusted-test-device")
+        assert self.token is not None
+        self.auth.regenerate_pairing_code()
         main.auth_manager = self.auth
         main.email_notifier = self.notifier
 
@@ -84,6 +89,63 @@ class EmailApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 429)
         self.assertGreaterEqual(int(error.exception.headers["Retry-After"]), 1)
         self.assertEqual(smtp.send_message.call_count, 1)
+
+    async def test_email_settings_routes_reject_unpaired_devices(self) -> None:
+        invalid_body_request = Mock()
+        invalid_body_request.json = AsyncMock(side_effect=ValueError("invalid JSON"))
+
+        for request in (
+            lambda: main.get_email_settings(None),
+            lambda: main.save_email_settings(invalid_body_request, None),
+            lambda: main.send_email_settings_test(None),
+        ):
+            with self.subTest(request=request):
+                with self.assertRaises(HTTPException) as error:
+                    await request()
+                self.assertEqual(error.exception.status_code, 401)
+
+        invalid_body_request.json.assert_not_awaited()
+
+    async def test_authorized_device_can_read_and_update_settings_without_password_leak(self) -> None:
+        self.configure_email()
+        headers = f"Bearer {self.token}"
+
+        settings = await main.get_email_settings(headers)
+
+        self.assertEqual(settings["smtp_username"], "pc@example.com")
+        self.assertEqual(settings["recipient_email"], "owner@example.com")
+        self.assertTrue(settings["has_password"])
+        self.assertNotIn("smtp_app_password", settings)
+        self.assertNotIn("api-response-secret", json.dumps(settings))
+
+        request = Mock()
+        request.json = AsyncMock(return_value={
+            "smtp_enabled": True,
+            "smtp_host": "smtp-mail.outlook.com",
+            "smtp_port": 587,
+            "smtp_username": "new-sender@example.com",
+            "smtp_app_password": "",
+            "recipient_email": "",
+        })
+        updated = await main.save_email_settings(request, headers)
+
+        self.assertEqual(updated["smtp_host"], "smtp-mail.outlook.com")
+        self.assertEqual(updated["recipient_email"], "new-sender@example.com")
+        self.assertTrue(updated["has_password"])
+        self.assertEqual(self.store.load()["smtp_app_password"], "api-response-secret")
+        self.assertNotIn("api-response-secret", json.dumps(updated))
+
+    async def test_authorized_device_can_send_test_email_to_saved_recipient(self) -> None:
+        self.configure_email()
+        smtp = Mock()
+        smtp.__enter__ = Mock(return_value=smtp)
+        smtp.__exit__ = Mock(return_value=False)
+
+        with patch("backend.email_notifier.smtplib.SMTP", return_value=smtp):
+            result = await main.send_email_settings_test(f"Bearer {self.token}")
+
+        self.assertEqual(result, {"sent": True, "recipient_masked": "o***@example.com"})
+        self.assertEqual(smtp.send_message.call_args.args[0]["To"], "owner@example.com")
 
     async def test_unconfigured_email_returns_safe_http_error(self) -> None:
         with self.assertRaises(HTTPException) as error:

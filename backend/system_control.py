@@ -6,6 +6,7 @@ import ctypes
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from pathlib import Path, PureWindowsPath
@@ -296,6 +297,23 @@ class SystemController:
             raise SystemControlError("Deck tuşu yapılandırması geçersiz.")
         action = button["action"]
         action_type = action.get("type")
+        if action_type == "multi":
+            # Validate the entire sequence before performing its first side effect.
+            from .deck_config import DeckConfigError, DeckConfigStore
+
+            try:
+                steps = DeckConfigStore._validate_action(action)["steps"]
+            except DeckConfigError as exc:
+                raise SystemControlError(str(exc)) from exc
+            for index, step in enumerate(steps, start=1):
+                try:
+                    if step["type"] == "delay":
+                        time.sleep(step["ms"] / 1000)
+                    else:
+                        self.execute_deck_action({"action": step})
+                except SystemControlError as exc:
+                    raise SystemControlError(f"Çoklu aksiyon {index}/{len(steps)} adımında durdu: {exc} Önceki adımlar geri alınmadı.") from exc
+            return
         if action_type == "builtin":
             action_id = action.get("action")
             if not isinstance(action_id, str) or action_id not in self.ALLOWED_ACTIONS:

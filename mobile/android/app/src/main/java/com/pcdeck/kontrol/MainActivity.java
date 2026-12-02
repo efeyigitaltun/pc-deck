@@ -20,11 +20,16 @@ import java.util.Locale;
 public class MainActivity extends BridgeActivity {
     private static final int INSET_SCRIPT_RETRIES = 50;
     private OnBackPressedCallback fullscreenBackCallback;
+    private DocumentWebChromeClient documentWebChromeClient;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PcDeckNativePlugin.class);
         super.onCreate(savedInstanceState);
+        if (getBridge() != null) {
+            documentWebChromeClient = new DocumentWebChromeClient(getBridge());
+            getBridge().getWebView().setWebChromeClient(documentWebChromeClient);
+        }
         configureEdgeToEdge();
         installWindowInsetsListener();
         fullscreenBackCallback = new OnBackPressedCallback(false) {
@@ -38,6 +43,12 @@ public class MainActivity extends BridgeActivity {
 
     public void setImmersiveFullscreenEnabled(boolean enabled) {
         if (fullscreenBackCallback != null) fullscreenBackCallback.setEnabled(enabled);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (documentWebChromeClient != null) documentWebChromeClient.cancelPending();
+        super.onDestroy();
     }
 
     private void configureEdgeToEdge() {

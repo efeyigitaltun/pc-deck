@@ -18,6 +18,7 @@ from .paths import data_file_path
 from .system_control import BLOCKED_CUSTOM_EXECUTABLES, SystemController
 
 MAX_BUTTONS = 15
+MAX_PAGES = 8
 MAX_ICON_BYTES = 48 * 1024
 MAX_ICON_EDGE = 128
 SUPPORTED_ICONS = frozenset({
@@ -53,7 +54,7 @@ class DeckConfigStore:
         self.data_path = data_path or data_file_path("deck_config.json")
         self._lock = threading.RLock()
 
-    def load(self) -> dict[str, Any]:
+    def _load(self) -> dict[str, Any]:
         with self._lock:
             if not self.data_path.exists():
                 config = self._validate_config({"version": 1, "buttons": DEFAULT_BUTTONS})
@@ -66,21 +67,72 @@ class DeckConfigStore:
                 raise DeckConfigError(f"Deck ayar dosyası okunamadı: {self.data_path}") from exc
             return self._validate_config(raw)
 
+    def load(self) -> dict[str, Any]:
+        """Keep v1 clients compatible with the first page of a v2 Deck."""
+        config = self._load()
+        if config["version"] == 2:
+            return {"version": 1, "buttons": config["pages"][0]["buttons"]}
+        return config
+
+    def load_pages(self) -> dict[str, Any]:
+        config = self._load()
+        if config["version"] == 1:
+            return {"version": 2, "pages": [{"id": "general", "name": "Genel", "buttons": config["buttons"]}]}
+        return config
+
     def get_button(self, button_id: str) -> dict[str, Any] | None:
-        config = self.load()
-        for button in config["buttons"]:
-            if button["id"] == button_id:
-                return button
+        config = self.load_pages()
+        for page in config["pages"]:
+            for button in page["buttons"]:
+                if button["id"] == button_id:
+                    return button
         return None
 
     def replace(self, buttons: list[dict[str, Any]]) -> dict[str, Any]:
         config = self._validate_config({"version": 1, "buttons": buttons})
+        with self._lock:
+            # An old client can edit the first page without destroying newer pages.
+            try:
+                current = self._load() if self.data_path.exists() else None
+            except DeckConfigError:
+                current = None  # A valid PUT is also the recovery path for corrupt JSON.
+            if current is not None and current["version"] == 2:
+                current["pages"][0]["buttons"] = config["buttons"]
+                self._persist(self._validate_config(current))
+                return config
+            self._persist(config)
+        return config
+
+    def replace_pages(self, pages: list[dict[str, Any]]) -> dict[str, Any]:
+        config = self._validate_config({"version": 2, "pages": pages})
         with self._lock:
             self._persist(config)
         return config
 
     @classmethod
     def _validate_config(cls, raw: Any) -> dict[str, Any]:
+        if isinstance(raw, dict) and raw.get("version") == 2:
+            if set(raw) != {"version", "pages"} or not isinstance(raw["pages"], list) or not 1 <= len(raw["pages"]) <= MAX_PAGES:
+                raise DeckConfigError(f"Deck 1–{MAX_PAGES} sayfa içermeli.")
+            pages = []
+            page_ids = set()
+            button_ids = set()
+            for page in raw["pages"]:
+                if not isinstance(page, dict) or set(page) != {"id", "name", "buttons"}:
+                    raise DeckConfigError("Sayfa id, name ve buttons alanlarını içermeli.")
+                if not isinstance(page["id"], str) or not _ID_PATTERN.fullmatch(page["id"]) or page["id"] in page_ids:
+                    raise DeckConfigError("Sayfa kimlikleri geçerli ve benzersiz olmalı.")
+                name = page["name"]
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 24 or any(ord(char) < 32 for char in name):
+                    raise DeckConfigError("Sayfa adı 1–24 karakter olmalı.")
+                buttons = cls._validate_config({"version": 1, "buttons": page["buttons"]})["buttons"]
+                ids = {button["id"] for button in buttons}
+                if ids & button_ids:
+                    raise DeckConfigError("Tuş kimlikleri bütün sayfalarda benzersiz olmalı.")
+                button_ids.update(ids)
+                page_ids.add(page["id"])
+                pages.append({"id": page["id"], "name": name.strip(), "buttons": buttons})
+            return {"version": 2, "pages": pages}
         if not isinstance(raw, dict) or set(raw) != {"version", "buttons"}:
             raise DeckConfigError("Deck ayarı version ve buttons alanlarını içermeli.")
         if isinstance(raw["version"], bool) or raw["version"] != 1:
@@ -160,10 +212,30 @@ class DeckConfigStore:
         return value
 
     @classmethod
-    def _validate_action(cls, action: Any) -> dict[str, str]:
+    def _validate_action(cls, action: Any) -> dict[str, Any]:
         if not isinstance(action, dict) or not isinstance(action.get("type"), str):
             raise DeckConfigError("Tuş eylemi geçersiz.")
         action_type = action["type"]
+        if action_type == "multi":
+            steps = action.get("steps")
+            if set(action) != {"type", "steps"} or not isinstance(steps, list) or not 2 <= len(steps) <= 8:
+                raise DeckConfigError("Çoklu aksiyon 2–8 adım içermeli.")
+            normalized = []
+            total_delay = 0
+            for step in steps:
+                if not isinstance(step, dict) or step.get("type") == "multi":
+                    raise DeckConfigError("İç içe çoklu aksiyon desteklenmiyor.")
+                if step.get("type") == "delay":
+                    delay = step.get("ms")
+                    if set(step) != {"type", "ms"} or isinstance(delay, bool) or not isinstance(delay, int) or not 0 <= delay <= 2000:
+                        raise DeckConfigError("Bekleme 0–2000 ms olmalı.")
+                    total_delay += delay
+                    normalized.append({"type": "delay", "ms": delay})
+                else:
+                    normalized.append(cls._validate_action(step))
+            if total_delay > 5000 or all(step["type"] == "delay" for step in normalized):
+                raise DeckConfigError("Toplam bekleme en fazla 5000 ms olmalı ve en az bir eylem bulunmalı.")
+            return {"type": "multi", "steps": normalized}
         if action_type == "builtin":
             if set(action) != {"type", "action"}:
                 raise DeckConfigError("Yerleşik eylem alanları geçersiz.")

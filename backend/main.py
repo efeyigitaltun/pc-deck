@@ -18,6 +18,7 @@ from fastapi import (
     FastAPI,
     Header,
     HTTPException,
+    Query,
     Request,
     WebSocket,
     WebSocketDisconnect,
@@ -141,6 +142,7 @@ class PairRequest(BaseModel):
 
 class DeckSaveRequest(BaseModel):
     buttons: list[dict[str, Any]]
+    pages: list[dict[str, Any]] | None = None
 
 
 class VirtualDisplayToggleRequest(BaseModel):
@@ -526,11 +528,15 @@ async def set_virtual_display_state(
 
 
 @app.get("/api/deck")
-async def get_deck_config(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+async def get_deck_config(
+    authorization: str | None = Header(default=None),
+    pages: bool = Query(default=False),
+) -> dict[str, Any]:
     if not auth_manager.is_valid(bearer_token(authorization)):
         raise HTTPException(status_code=401, detail="Geçersiz veya kaldırılmış cihaz yetkisi.")
     try:
-        return deck_config_store.load()
+        loader = deck_config_store.load_pages if pages is True else deck_config_store.load
+        return await asyncio.to_thread(loader)
     except DeckConfigError as exc:
         logger.error("Deck ayarları okunamadı: %s", exc)
         raise HTTPException(status_code=500, detail="Deck ayar dosyası okunamadı.") from exc
@@ -544,7 +550,9 @@ async def save_deck_config(
     if not auth_manager.is_valid(bearer_token(authorization)):
         raise HTTPException(status_code=401, detail="Geçersiz veya kaldırılmış cihaz yetkisi.")
     try:
-        return deck_config_store.replace(payload.buttons)
+        if payload.pages is not None:
+            return await asyncio.to_thread(deck_config_store.replace_pages, payload.pages)
+        return await asyncio.to_thread(deck_config_store.replace, payload.buttons)
     except DeckConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except OSError as exc:

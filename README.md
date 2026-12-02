@@ -167,11 +167,20 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ### Deck ikonları, sıralama ve profil yedekleme
 
+#### v29: Sayfalar ve çoklu aksiyon
+
+- **+ Sayfa** ile Genel, Yayın / Medya veya Kodlama gibi en fazla 8 sayfa oluşturun; her sayfada 15 tuş bulunabilir. Sekmeye dokunarak geçin; son sayfa seçimi PC adresine göre hatırlanır. Sayfalar adlandırılabilir ve son sayfa dışında onayla silinebilir.
+- Yeni butonun **+** penceresinde, şablon veya özel eylem eklemeden önce PNG/WebP/JPG seçip önizleyebilirsiniz. Ekleme ve düzenleme aynı ikon bileşenini kullanır; varsayılan ikona dönüş ve devam eden seçimlerin iptali her ikisinde de çalışır.
+- **Tuş davranışı → Çoklu aksiyon** ile 2–8 sıralı adım ekleyin: hazır uygulama/medya eylemi, yerel `.exe`, HTTP/HTTPS bağlantısı veya bekleme. Adımlar oklarla sıralanabilir ve silinebilir. Her bekleme en fazla 2000 ms, toplam bekleme en fazla 5000 ms'dir. İç içe makro ve shell komutları kabul edilmez. İlk hata kalan adımları durdurur; önceki adımlar geri alınmaz. Düzenleme modunda makro tuşuna dokunup **Çoklu aksiyonu düzenle** ile tekrar açabilirsiniz.
+- Yeni JSON dışa aktarma bütün sayfaları, ikonları ve makroları sürüm 2 olarak içerir (en fazla 9 MB). Eski sürüm 1 dosyaları Genel sayfasına aktarılır. İçe aktarma tüm Deck'i onayla değiştirir. Eski istemciler `/api/deck` üzerinden ilk sayfayı kullanır ve diğer sayfaları silmez; yeni istemciler `GET /api/deck?pages=true` kullanır.
+- Android resim seçimi `ACTION_OPEN_DOCUMENT` ve `CATEGORY_OPENABLE` ile sistemin belge sağlayıcılarını açar; PNG/WebP/JPEG filtrelenir. Dosyalar, yerel sağlayıcılar ve Google Fotoğraflar cihazda kurulu/etkin oldukları ölçüde sunulur. Ek geniş depolama izni gerekmez. Bu native değişiklik yeni APK derlemesi gerektirir; fiziksel Redmi/MIUI testi henüz yapılmadı.
+- `v29` arayüzü bütün ekranlarda ortak koyu mavi palet, daha büyük dokunma hedefleri, isimli tuşlar ve özel ikonlar için açık renk zemin kullanır. Safe-area, yatay tam ekran, USB ve e-posta akışları korunur.
+
 - Deck'te **Düzenle** düğmesini açın. Tuşları parmağınızla veya fareyle sürükleyip başka bir tuşun üzerinde bırakarak sıralayın. Sıra bilgisayarda kalıcı kaydedilir; normal kullanım modunda kaydırma ve komut gönderme devam eder.
 - Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
-- En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
+- En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; ikonlar için `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
 - **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
-- Frontend önbellek sürümü `v28`'dir. Native dosya kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+- Frontend önbellek sürümü `v29`'dur. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
 
 ### USB bağlantısında ekran yönetimi
 

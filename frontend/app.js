@@ -189,6 +189,8 @@ const state = {
   wakeLock: null,
   toastTimer: null,
   deckButtons: [],
+  deckPages: [],
+  activeDeckPage: "general",
   deckLoaded: false,
   deckLoadFailed: false,
   deckEditing: false,
@@ -472,6 +474,13 @@ function cancelProfileNetworkWork() {
   state.deckSaving = false;
   state.deckLoaded = false;
   state.deckLoadFailed = false;
+  state.deckPages = [];
+  state.deckButtons = [];
+  state.activeDeckPage = "general";
+  newButtonIconContext = null;
+  closeDialog(appEditor);
+  deckPageEditorContext = null;
+  closeDialog(document.querySelector("#deck-page-editor"));
   abortPendingFetches();
   window.clearTimeout(state.reconnectTimer);
   window.clearTimeout(state.stableTimer);
@@ -2174,12 +2183,16 @@ function setDeckStatus(message, kind = "") {
 }
 
 function renderDeck() {
+  renderDeckPages();
+  document.querySelector("#deck-edit-hint").hidden = !state.deckEditing;
+  document.querySelector("#deck-empty").hidden = !state.deckLoaded || state.deckButtons.length > 0;
   deckGrid.style.setProperty("--deck-rows", String(Math.max(1, Math.ceil(state.deckButtons.length / 5))));
   deckGrid.replaceChildren();
   for (const button of state.deckButtons) {
     const key = document.createElement("button");
     key.type = "button";
     key.className = "deck-key";
+    key.classList.toggle("has-custom-icon", Boolean(button.icon_image));
     key.dataset.buttonId = button.id;
     key.dataset.icon = button.icon;
     key.style.setProperty("--key-color", /^#[0-9a-f]{6}$/i.test(button.color) ? button.color : "#69758f");
@@ -2193,6 +2206,10 @@ function renderDeck() {
       image.draggable = false;
       key.querySelector(".deck-key-logo").replaceChildren(image);
     }
+    const label = document.createElement("span");
+    label.className = "deck-key-label";
+    label.textContent = button.name;
+    key.append(label);
     key.disabled = state.deckSaving || !state.deckLoaded;
     deckGrid.append(key);
   }
@@ -2218,13 +2235,12 @@ async function loadDeckConfig() {
   setDeckStatus("Tuşlar yükleniyor");
   deckGrid.setAttribute("aria-busy", "true");
   try {
-    const response = await fetchWithTimeout(apiUrl("/api/deck", baseUrl), { headers: authHeaders(), cache: "no-store" });
+    const response = await fetchWithTimeout(apiUrl("/api/deck?pages=true", baseUrl), { headers: authHeaders(), cache: "no-store" });
     if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
     if (!response.ok) throw new Error(await readError(response, "Deck ayarları yüklenemedi."));
     const config = await response.json();
     if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
-    if (!Array.isArray(config.buttons)) throw new Error("Deck ayar yanıtı geçersiz.");
-    state.deckButtons = config.buttons;
+    applyDeckPages(config);
     state.deckLoaded = true;
     renderDeck();
     setDeckStatus(`${state.deckButtons.length} tuş hazır`);
@@ -2240,10 +2256,13 @@ async function loadDeckConfig() {
   }
 }
 
-async function saveDeckButtons(buttons, successMessage, allowRecovery = false) {
+async function saveDeckButtons(buttons, successMessage, allowRecovery = false, replacementPages = null) {
   if ((!state.deckLoaded && !(allowRecovery && state.deckLoadFailed)) || state.deckSaving) return false;
   const generation = state.profileGeneration;
   const baseUrl = state.pcBaseUrl;
+  const pages = replacementPages || (state.deckPages?.length
+    ? state.deckPages.map((page) => page.id === state.activeDeckPage ? { ...page, buttons } : page)
+    : null);
   state.deckSaving = true;
   renderDeck();
   setDeckStatus("Kaydediliyor…");
@@ -2251,14 +2270,15 @@ async function saveDeckButtons(buttons, successMessage, allowRecovery = false) {
     const response = await fetchWithTimeout(apiUrl("/api/deck", baseUrl), {
       method: "PUT",
       headers: authHeaders(true),
-      body: JSON.stringify({ buttons }),
+      body: JSON.stringify({ buttons, ...(pages ? { pages } : {}) }),
       cache: "no-store",
     });
     if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
     if (!response.ok) throw new Error(await readError(response, "Deck ayarları kaydedilemedi."));
     const config = await response.json();
     if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return false;
-    state.deckButtons = config.buttons;
+    if (Array.isArray(config.pages)) applyDeckPages(config);
+    else state.deckButtons = config.buttons;
     state.deckLoaded = true;
     state.deckLoadFailed = false;
     renderDeck();
@@ -2315,13 +2335,32 @@ function renderTemplates() {
   }
 }
 
-function openEditor() {
+function openEditor(buttonToEdit = null) {
+  if (!buttonToEdit?.id) buttonToEdit = null;
   if (!state.deckLoaded) return;
-  if (state.deckButtons.length >= 15) {
+  if (!buttonToEdit && state.deckButtons.length >= 15) {
     showToast("Deck en fazla 15 tuş içerebilir.", "warning");
     return;
   }
   renderTemplates();
+  appEditorForm.reset();
+  document.querySelector("#editor-heading").textContent = buttonToEdit ? "Çoklu aksiyonu düzenle" : "Yeni buton ekle";
+  appEditor.querySelector(".template-section").hidden = Boolean(buttonToEdit);
+  newButtonIconContext = { image: buttonToEdit?.icon_image || null, editingId: buttonToEdit?.id || null, loading: false, generation: state.profileGeneration, baseUrl: state.pcBaseUrl, pageId: state.activeDeckPage };
+  multiActionDraft = buttonToEdit?.action.type === "multi" ? buttonToEdit.action.steps.map((step) => ({ ...step })) : [];
+  document.querySelector("#app-action-mode").value = buttonToEdit ? "multi" : "single";
+  if (buttonToEdit) {
+    document.querySelector("#app-name").value = buttonToEdit.name;
+    document.querySelector("#app-color").value = buttonToEdit.color;
+    const iconSelect = document.querySelector("#app-icon");
+    if (![...iconSelect.options].some((option) => option.value === buttonToEdit.icon)) iconSelect.add(new Option(buttonToEdit.icon, buttonToEdit.icon));
+    iconSelect.value = buttonToEdit.icon;
+  }
+  updateActionMode();
+  renderMultiActionSteps();
+  renderIconPicker(document.querySelector("#app-icon-preview"), newButtonIconContext.image, document.querySelector("#app-icon").value);
+  document.querySelector("#app-icon-file").value = "";
+  document.querySelector("#app-icon-message").textContent = "PNG, WebP veya JPG · 4 MB · 16 MP";
   setEditorMessage();
   openDialog(appEditor);
 }
@@ -2331,7 +2370,7 @@ function uniqueId(name) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "custom-app";
   let candidate = base;
   let suffix = 2;
-  while (state.deckButtons.some((button) => button.id === candidate)) {
+  while ((state.deckPages?.length ? state.deckPages.flatMap((page) => page.buttons) : state.deckButtons).some((button) => button.id === candidate)) {
     const ending = `-${suffix++}`;
     candidate = `${base.slice(0, 40 - ending.length)}${ending}`;
   }
@@ -2340,6 +2379,9 @@ function uniqueId(name) {
 
 async function addDeckButton(button) {
   if (state.deckSaving) return;
+  if (!isNewButtonContextCurrent(newButtonIconContext)) return;
+  if (newButtonIconContext.loading) { setEditorMessage("İkonun hazırlanmasını bekleyin.", "error"); return; }
+  if (newButtonIconContext.image) button = { ...button, icon_image: newButtonIconContext.image };
   if (state.deckButtons.length >= 15) {
     showToast("Deck en fazla 15 tuş içerebilir.", "warning");
     return;
@@ -2348,10 +2390,103 @@ async function addDeckButton(button) {
     setEditorMessage("Bu şablon zaten Deck'te bulunuyor.", "error");
     return;
   }
+  if (state.deckPages?.some((page) => page.id !== state.activeDeckPage && page.buttons.some((item) => item.id === button.id))) {
+    button = { ...button, id: uniqueId(button.id) };
+  }
   const saved = await saveDeckButtons([...state.deckButtons, button], `${button.name} Deck'e eklendi.`);
   if (saved) closeDialog(appEditor);
 }
 
+function deckPagePreferenceKey() {
+  return `pc-kontrol-deck-page:${state.pcBaseUrl}`;
+}
+
+function applyDeckPages(config) {
+  const pages = config.version === 2 ? config.pages : [{ id: "general", name: "Genel", buttons: config.buttons }];
+  if (!Array.isArray(pages) || !pages.length || pages.some((page) => !Array.isArray(page.buttons))) throw new Error("Deck sayfa yanıtı geçersiz.");
+  const preferred = state.deckPages.length ? state.activeDeckPage : readScreenPreference(deckPagePreferenceKey());
+  state.deckPages = pages;
+  const page = pages.find((item) => item.id === preferred) || pages[0];
+  state.activeDeckPage = page.id;
+  state.deckButtons = page.buttons;
+}
+
+function selectDeckPage(pageId) {
+  if (state.deckSaving || !state.deckLoaded) return;
+  const page = state.deckPages.find((item) => item.id === pageId);
+  if (!page) return;
+  cancelDeckDrag();
+  closeDialog(deckIconEditor);
+  closeDialog(appEditor);
+  deckIconContext = null;
+  newButtonIconContext = null;
+  state.activeDeckPage = page.id;
+  state.deckButtons = page.buttons;
+  writeScreenPreference(deckPagePreferenceKey(), page.id);
+  renderDeck();
+  setDeckStatus(`${page.name} · ${page.buttons.length}/15 tuş`);
+}
+
+function renderDeckPages() {
+  const tabs = document.querySelector("#deck-pages");
+  tabs.replaceChildren();
+  for (const page of state.deckPages) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "deck-page-tab";
+    button.textContent = page.name;
+    button.dataset.pageId = page.id;
+    button.setAttribute("aria-pressed", String(page.id === state.activeDeckPage));
+    button.disabled = state.deckSaving || !state.deckLoaded;
+    tabs.append(button);
+  }
+  document.querySelector("#deck-page-add").disabled = !state.deckLoaded || state.deckSaving || state.deckPages.length >= 8;
+  document.querySelector("#deck-page-rename").disabled = !state.deckLoaded || state.deckSaving;
+  document.querySelector("#deck-page-delete").disabled = !state.deckLoaded || state.deckSaving || state.deckPages.length <= 1;
+}
+
+document.querySelector("#deck-pages").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-page-id]");
+  if (button) selectDeckPage(button.dataset.pageId);
+});
+let deckPageEditorContext = null;
+function openDeckPageEditor(rename = false) {
+  if (!state.deckLoaded || state.deckSaving || (!rename && state.deckPages.length >= 8)) return;
+  const page = rename ? state.deckPages.find((item) => item.id === state.activeDeckPage) : null;
+  deckPageEditorContext = { pageId: page?.id || null, generation: state.profileGeneration, baseUrl: state.pcBaseUrl };
+  document.querySelector("#deck-page-heading").textContent = rename ? "Sayfayı adlandır" : "Yeni sayfa";
+  document.querySelector("#deck-page-name").value = page?.name || "";
+  document.querySelector("#deck-page-message").textContent = "";
+  openDialog(document.querySelector("#deck-page-editor"));
+}
+document.querySelector("#deck-page-add").addEventListener("click", () => openDeckPageEditor());
+document.querySelector("#deck-page-rename").addEventListener("click", () => openDeckPageEditor(true));
+document.querySelector("#deck-page-close").addEventListener("click", () => closeDialog(document.querySelector("#deck-page-editor")));
+document.querySelector("#deck-page-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const context = deckPageEditorContext;
+  if (!context || context.generation !== state.profileGeneration || context.baseUrl !== state.pcBaseUrl || state.deckSaving) return;
+  const name = document.querySelector("#deck-page-name").value.trim();
+  if (!name || name.length > 24) { document.querySelector("#deck-page-message").textContent = "Sayfa adı 1–24 karakter olmalı."; return; }
+  const id = context.pageId || `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const pages = context.pageId ? state.deckPages.map((page) => page.id === id ? { ...page, name } : page)
+    : [...state.deckPages, { id, name, buttons: [] }];
+  const saved = await saveDeckButtons(state.deckButtons, "Sayfa kaydedildi.", false, pages);
+  if (saved && context === deckPageEditorContext) {
+    closeDialog(document.querySelector("#deck-page-editor"));
+    selectDeckPage(id);
+  }
+});
+document.querySelector("#deck-page-delete").addEventListener("click", async () => {
+  if (!state.deckLoaded || state.deckSaving || state.deckPages.length <= 1) return;
+  const current = state.deckPages.find((page) => page.id === state.activeDeckPage);
+  if (!window.confirm(`${current.name} sayfası ve içindeki ${current.buttons.length} tuş silinsin mi?`)) return;
+  const pages = state.deckPages.filter((page) => page.id !== current.id);
+  if (await saveDeckButtons(pages[0].buttons, "Sayfa silindi.", false, pages)) selectDeckPage(pages[0].id);
+});
+
+let newButtonIconContext = null;
+let multiActionDraft = [];
 const deckIconEditor = document.querySelector("#deck-icon-editor");
 const deckIconPreview = document.querySelector("#deck-icon-preview");
 const deckIconFile = document.querySelector("#deck-icon-file");
@@ -2422,34 +2557,45 @@ deckGrid.addEventListener("contextmenu", (event) => { if (state.deckEditing) eve
 
 function isDeckIconContextCurrent(context) {
   return context && context === deckIconContext && context.generation === state.profileGeneration
-    && context.baseUrl === state.pcBaseUrl && state.deckLoaded && !state.deckSaving;
+    && context.baseUrl === state.pcBaseUrl && context.pageId === state.activeDeckPage && state.deckLoaded && !state.deckSaving;
+}
+
+function renderIconPicker(preview, imageSource, defaultIcon) {
+  preview.innerHTML = iconMarkup(defaultIcon);
+  if (imageSource) {
+    const image = document.createElement("img");
+    image.src = imageSource;
+    image.alt = "Seçilen ikon";
+    preview.replaceChildren(image);
+  }
 }
 
 function renderDeckIconPreview() {
-  deckIconPreview.innerHTML = iconMarkup(deckIconContext.icon);
-  if (deckIconContext.image) {
-    const image = document.createElement("img");
-    image.src = deckIconContext.image;
-    image.alt = "Seçilen ikon";
-    deckIconPreview.replaceChildren(image);
-  }
+  renderIconPicker(deckIconPreview, deckIconContext.image, deckIconContext.icon);
+}
+
+function isNewButtonContextCurrent(context) {
+  return context && context === newButtonIconContext && context.generation === state.profileGeneration
+    && context.baseUrl === state.pcBaseUrl && context.pageId === state.activeDeckPage && state.deckLoaded && !state.deckSaving;
 }
 
 function openDeckIconEditor(button) {
   deckIconContext = {
     id: button.id, icon: button.icon, image: button.icon_image || null,
-    generation: state.profileGeneration, baseUrl: state.pcBaseUrl, loading: false,
+    generation: state.profileGeneration, baseUrl: state.pcBaseUrl, pageId: state.activeDeckPage, loading: false,
   };
   document.querySelector("#deck-icon-heading").textContent = `${button.name} · Düzenle`;
   deckIconFile.value = "";
   deckIconMessage.textContent = "";
+  document.querySelector("#deck-action-edit").hidden = button.action.type !== "multi";
   renderDeckIconPreview();
   openDialog(deckIconEditor);
 }
 
 async function resizeDeckIcon(file) {
-  if (!file || file.size > 4 * 1024 * 1024 || !["image/png", "image/webp"].includes(file.type)) {
-    throw new Error("En fazla 4 MB PNG veya WebP seçin.");
+  if (!file || file.size > 4 * 1024 * 1024 || !["image/png", "image/webp", "image/jpeg"].includes(file.type)
+      || (file.name && !/\.(png|webp|jpe?g)$/i.test(file.name))) {
+    throw new Error("En fazla 4 MB PNG, WebP veya JPG seçin.");
   }
   const url = URL.createObjectURL(file);
   try {
@@ -2475,34 +2621,58 @@ async function resizeDeckIcon(file) {
   }
 }
 
-deckIconFile.addEventListener("change", async () => {
-  const context = deckIconContext;
-  if (!isDeckIconContextCurrent(context) || !deckIconFile.files[0]) return;
-  const revision = (context.revision || 0) + 1;
-  context.revision = revision;
-  context.loading = true;
-  deckIconMessage.textContent = "İkon hazırlanıyor…";
-  try {
-    const image = await resizeDeckIcon(deckIconFile.files[0]);
-    if (!isDeckIconContextCurrent(context) || context.revision !== revision) return;
-    context.image = image;
-    renderDeckIconPreview();
-    deckIconMessage.textContent = "Önizleme hazır. Kalıcı olması için kaydedin.";
-  } catch (error) {
-    if (isDeckIconContextCurrent(context) && context.revision === revision) deckIconMessage.textContent = error.message || "Resim okunamadı.";
-  } finally {
-    if (context.revision === revision) context.loading = false;
-  }
+function bindDeckIconPicker(options) {
+  const { fileInput, preview, resetButton, getContext, isCurrent, message, defaultIcon } = options;
+  fileInput.addEventListener("change", async () => {
+    const context = getContext();
+    if (!isCurrent(context) || !fileInput.files[0]) return;
+    const revision = (context.revision || 0) + 1;
+    context.revision = revision;
+    context.loading = true;
+    message("İkon hazırlanıyor…");
+    try {
+      const image = await resizeDeckIcon(fileInput.files[0]);
+      if (!isCurrent(context) || context.revision !== revision) return;
+      context.image = image;
+      renderIconPicker(preview, image, defaultIcon());
+      message("Önizleme hazır. Tuşla birlikte bilgisayara kaydedilecek.");
+    } catch (error) {
+      if (isCurrent(context) && context.revision === revision) message(error.message || "Resim okunamadı.");
+    } finally {
+      if (context.revision === revision) context.loading = false;
+    }
+  });
+  resetButton.addEventListener("click", () => {
+    const context = getContext();
+    if (!isCurrent(context)) return;
+    context.revision = (context.revision || 0) + 1;
+    context.loading = false;
+    context.image = null;
+    fileInput.value = "";
+    renderIconPicker(preview, null, defaultIcon());
+    message("Varsayılan ikon seçildi. Kalıcı olması için kaydedin.");
+  });
+}
+
+bindDeckIconPicker({
+  fileInput: deckIconFile, preview: deckIconPreview,
+  resetButton: document.querySelector("#deck-icon-reset"),
+  getContext: () => deckIconContext, isCurrent: isDeckIconContextCurrent,
+  message: (text) => { deckIconMessage.textContent = text; }, defaultIcon: () => deckIconContext.icon,
+});
+bindDeckIconPicker({
+  fileInput: document.querySelector("#app-icon-file"), preview: document.querySelector("#app-icon-preview"),
+  resetButton: document.querySelector("#app-icon-reset"),
+  getContext: () => newButtonIconContext, isCurrent: isNewButtonContextCurrent,
+  message: (text) => { document.querySelector("#app-icon-message").textContent = text; },
+  defaultIcon: () => document.querySelector("#app-icon").value,
+});
+document.querySelector("#app-icon").addEventListener("change", () => {
+  if (newButtonIconContext) renderIconPicker(document.querySelector("#app-icon-preview"), newButtonIconContext.image, document.querySelector("#app-icon").value);
 });
 document.querySelector("#deck-icon-close").addEventListener("click", () => closeDialog(deckIconEditor));
 deckIconEditor.addEventListener("close", () => { deckIconContext = null; });
-document.querySelector("#deck-icon-reset").addEventListener("click", () => {
-  if (!isDeckIconContextCurrent(deckIconContext) || deckIconContext.loading) return;
-  deckIconContext.image = null;
-  deckIconFile.value = "";
-  deckIconMessage.textContent = "Varsayılan ikon seçildi. Kalıcı olması için kaydedin.";
-  renderDeckIconPreview();
-});
+appEditor.addEventListener("close", () => { newButtonIconContext = null; });
 document.querySelector("#deck-icon-save").addEventListener("click", async () => {
   const context = deckIconContext;
   if (!isDeckIconContextCurrent(context) || context.loading) return;
@@ -2514,6 +2684,12 @@ document.querySelector("#deck-icon-save").addEventListener("click", async () => 
     return updated;
   });
   if (await saveDeckButtons(buttons, "İkon kaydedildi.") && context === deckIconContext) closeDialog(deckIconEditor);
+});
+document.querySelector("#deck-action-edit").addEventListener("click", () => {
+  if (!isDeckIconContextCurrent(deckIconContext)) return;
+  const button = state.deckButtons.find((item) => item.id === deckIconContext.id);
+  closeDialog(deckIconEditor);
+  if (button) openEditor(button);
 });
 document.querySelector("#deck-button-delete").addEventListener("click", async () => {
   const context = deckIconContext;
@@ -2544,10 +2720,125 @@ function parseDeckImport(raw) {
   return config.buttons;
 }
 
+function parseDeckProfile(raw) {
+  if (raw.length > 9_000_000) throw new Error("Profil en fazla 9 MB olmalı.");
+  const config = JSON.parse(raw);
+  if (config?.version === 1) return [{ id: "general", name: "Genel", buttons: parseDeckImport(raw) }];
+  if (config?.version !== 2 || !Array.isArray(config.pages) || !config.pages.length || config.pages.length > 8) {
+    throw new Error("Geçerli bir Deck profili seçin (en fazla 8 sayfa).");
+  }
+  if (config.pages.some((page) => !page || typeof page.id !== "string" || typeof page.name !== "string" || !Array.isArray(page.buttons) || page.buttons.length > 15)) {
+    throw new Error("Profil sayfaları geçersiz.");
+  }
+  return config.pages;
+}
+
+const MULTI_ACTIONS = [
+  ["app.discord", "Discord"], ["app.steam", "Steam"], ["app.spotify", "Spotify"],
+  ["app.obs", "OBS Studio"], ["app.vscode", "VS Code"], ["app.calculator", "Hesap Makinesi"],
+  ["app.notepad", "Not Defteri"], ["app.explorer", "Dosya Gezgini"],
+  ["web.youtube", "YouTube"], ["web.twitch", "Twitch"],
+  ["media.play_pause", "Oynat / duraklat"], ["media.next", "Sonraki parça"],
+  ["media.previous", "Önceki parça"], ["media.mute", "Sessize al / aç"],
+  ["media.volume_up", "Sesi artır"], ["media.volume_down", "Sesi azalt"],
+];
+
+function updateActionMode() {
+  const multi = document.querySelector("#app-action-mode").value === "multi";
+  document.querySelector("#multi-action-editor").hidden = !multi;
+  document.querySelector("#app-single-action").hidden = multi;
+  document.querySelector("#app-target").required = !multi;
+  document.querySelector("#app-target").disabled = multi;
+  const select = document.querySelector("#multi-action-builtin");
+  select.replaceChildren();
+  for (const [id, label] of MULTI_ACTIONS) select.add(new Option(label, id));
+  syncMultiActionTypeControls();
+}
+
+function buildMultiActionStep(type, value) {
+  if (type === "delay") {
+    if (!/^\d{1,4}$/.test(value) || Number(value) > 2000) throw new Error("Bekleme 0–2000 ms olmalı.");
+    return { type: "delay", ms: Number(value) };
+  }
+  if (type === "builtin") {
+    if (!MULTI_ACTIONS.some(([id]) => id === value)) throw new Error("Hazır eylem geçersiz.");
+    return { type, action: value };
+  }
+  if (type === "url" && /^https?:\/\//i.test(value)) return { type, url: value };
+  if (type === "executable" && /\.exe$/i.test(value)) return { type, path: value };
+  throw new Error("Geçerli HTTP/HTTPS adresi veya mutlak .exe yolu girin.");
+}
+
+function renderMultiActionSteps() {
+  const list = document.querySelector("#multi-action-steps");
+  list.replaceChildren();
+  multiActionDraft.forEach((step, index) => {
+    const row = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = step.type === "delay" ? `${step.ms} ms bekle`
+      : step.type === "builtin" ? MULTI_ACTIONS.find(([id]) => id === step.action)?.[1] || step.action
+        : step.url || step.path;
+    row.append(label);
+    for (const [action, text] of [["up", "↑"], ["down", "↓"], ["remove", "×"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.className = "step-tool";
+      button.dataset.stepIndex = String(index);
+      button.dataset.stepAction = action;
+      button.setAttribute("aria-label", `${index + 1}. adım: ${action === "up" ? "yukarı taşı" : action === "down" ? "aşağı taşı" : "sil"}`);
+      button.disabled = (action === "up" && index === 0) || (action === "down" && index === multiActionDraft.length - 1);
+      row.append(button);
+    }
+    list.append(row);
+  });
+  document.querySelector("#multi-action-add").disabled = multiActionDraft.length >= 8;
+}
+
+document.querySelector("#app-action-mode").addEventListener("change", updateActionMode);
+function syncMultiActionTypeControls() {
+  const type = document.querySelector("#multi-action-type").value;
+  const builtin = type === "builtin";
+  document.querySelector("#multi-action-builtin").hidden = !builtin;
+  document.querySelector('label[for="multi-action-builtin"]').hidden = !builtin;
+  document.querySelector("#multi-action-value").hidden = builtin;
+  document.querySelector("#multi-action-value-label").hidden = builtin;
+  document.querySelector("#multi-action-value").value = "";
+  document.querySelector("#multi-action-value").inputMode = type === "delay" ? "numeric" : "text";
+  document.querySelector("#multi-action-value-label").textContent = type === "delay" ? "Bekleme (0–2000 ms)" : "HTTPS adresi veya .exe yolu";
+}
+document.querySelector("#multi-action-type").addEventListener("change", syncMultiActionTypeControls);
+document.querySelector("#multi-action-add").addEventListener("click", () => {
+  if (multiActionDraft.length >= 8) return;
+  try {
+    const type = document.querySelector("#multi-action-type").value;
+    const value = document.querySelector(type === "builtin" ? "#multi-action-builtin" : "#multi-action-value").value.trim();
+    const step = buildMultiActionStep(type, value);
+    const totalDelay = [...multiActionDraft, step].reduce((total, item) => total + (item.ms || 0), 0);
+    if (totalDelay > 5000) throw new Error("Toplam bekleme en fazla 5000 ms olabilir.");
+    multiActionDraft.push(step);
+    renderMultiActionSteps();
+    setEditorMessage();
+  } catch (error) { setEditorMessage(error.message, "error"); }
+});
+document.querySelector("#multi-action-steps").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-step-index]");
+  if (!button) return;
+  const index = Number(button.dataset.stepIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= multiActionDraft.length) return;
+  if (button.dataset.stepAction === "remove") multiActionDraft.splice(index, 1);
+  else {
+    const target = index + (button.dataset.stepAction === "up" ? -1 : 1);
+    if (target < 0 || target >= multiActionDraft.length) return;
+    [multiActionDraft[index], multiActionDraft[target]] = [multiActionDraft[target], multiActionDraft[index]];
+  }
+  renderMultiActionSteps();
+});
+
 document.querySelector("#deck-reload").addEventListener("click", () => void loadDeckConfig());
 document.querySelector("#deck-export").addEventListener("click", async () => {
   if (!state.deckLoaded || state.deckSaving || state.deckExporting) return;
-  const content = JSON.stringify({ version: 1, buttons: state.deckButtons }, null, 2);
+  const content = JSON.stringify({ version: 2, pages: state.deckPages }, null, 2);
   state.deckExporting = true;
   document.querySelector("#deck-export").disabled = true;
   try {
@@ -2583,11 +2874,12 @@ document.querySelector("#deck-import").addEventListener("change", async (event) 
   const generation = state.profileGeneration;
   const baseUrl = state.pcBaseUrl;
   try {
-    if (file.size > 1_500_000) throw new Error("Profil dosyası en fazla 1,5 MB olmalı.");
-    const buttons = parseDeckImport(await file.text());
+    if (file.size > 9_000_000) throw new Error("Profil dosyası en fazla 9 MB olmalı.");
+    const pages = parseDeckProfile(await file.text());
     if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl || state.deckSaving) return;
-    if (!window.confirm(`${buttons.length} tuş içe aktarılacak ve mevcut Deck değiştirilecek. Dosyadaki uygulama yollarına ve bağlantılara güveniyor musunuz?`)) return;
-    await saveDeckButtons(buttons, "Deck profili içe aktarıldı.", true);
+    const count = pages.reduce((total, page) => total + page.buttons.length, 0);
+    if (!window.confirm(`${pages.length} sayfa / ${count} tuş içe aktarılacak ve mevcut Deck değiştirilecek. Dosyadaki uygulama yollarına ve bağlantılara güveniyor musunuz?`)) return;
+    if (await saveDeckButtons(pages[0].buttons, "Deck profili içe aktarıldı.", true, pages)) selectDeckPage(pages[0].id);
   } catch (error) {
     if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) showToast(error.message || "Profil okunamadı.", "warning");
   }
@@ -2627,7 +2919,10 @@ appEditorForm.addEventListener("submit", async (event) => {
   const color = document.querySelector("#app-color").value;
   const icon = document.querySelector("#app-icon").value;
   let action;
-  if (/^https?:\/\//i.test(target)) {
+  if (document.querySelector("#app-action-mode").value === "multi") {
+    if (multiActionDraft.length < 2) { setEditorMessage("En az iki adım ekleyin.", "error"); return; }
+    action = { type: "multi", steps: multiActionDraft.map((step) => ({ ...step })) };
+  } else if (/^https?:\/\//i.test(target)) {
     action = { type: "url", url: target };
   } else if (/\.exe$/i.test(target)) {
     action = { type: "executable", path: target };
@@ -2636,6 +2931,14 @@ appEditorForm.addEventListener("submit", async (event) => {
     return;
   }
   const customButton = { id: uniqueId(name), name, icon, color, action };
+  if (newButtonIconContext?.editingId) {
+    if (!isNewButtonContextCurrent(newButtonIconContext) || newButtonIconContext.loading) return;
+    customButton.id = newButtonIconContext.editingId;
+    if (newButtonIconContext.image) customButton.icon_image = newButtonIconContext.image;
+    const saved = await saveDeckButtons(state.deckButtons.map((button) => button.id === customButton.id ? customButton : button), "Çoklu aksiyon güncellendi.");
+    if (saved) closeDialog(appEditor);
+    return;
+  }
   await addDeckButton(customButton);
   if (state.deckButtons.some((item) => item.id === customButton.id)) appEditorForm.reset();
 });
@@ -3853,7 +4156,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=28").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=29").catch(() => {});
   }
 
   const mode = state.connectionMode;

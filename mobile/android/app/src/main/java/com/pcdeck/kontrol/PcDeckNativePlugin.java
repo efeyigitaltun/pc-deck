@@ -44,8 +44,8 @@ public class PcDeckNativePlugin extends Plugin {
     @PluginMethod
     public void saveDeckProfile(PluginCall call) {
         String content = call.getString("content");
-        if (content == null || content.getBytes(StandardCharsets.UTF_8).length > 1500000) {
-            call.reject("Profil dosyası en fazla 1,5 MB olmalı.");
+        if (content == null || content.getBytes(StandardCharsets.UTF_8).length > 9000000) {
+            call.reject("Profil dosyası en fazla 9 MB olmalı.");
             return;
         }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);

@@ -61,7 +61,7 @@ function extract(name) {
   };
   const dragState = { deckEditing: true, deckLoaded: true, deckSaving: false, profileGeneration: 1, deckButtons: buttons };
   const dragCtx = vm.createContext({
-    state: dragState, deckGrid, performance: { now: () => 100 },
+    state: dragState, deckGrid, appEditor: { addEventListener() {} }, performance: { now: () => 100 },
     document: {
       querySelector: (selector) => {
         if (!nodes.has(selector)) nodes.set(selector, { addEventListener() {} });

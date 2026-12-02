@@ -13,6 +13,16 @@ from tests.test_deck_images import png_icon
 
 
 class DeckApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pages_api_is_authorized_and_legacy_get_is_compatible(self) -> None:
+        pages = main.deck_config_store.load_pages()["pages"]
+        pages.append({"id": "coding", "name": "Kodlama", "buttons": []})
+        with self.assertRaises(HTTPException):
+            await main.save_deck_config(main.DeckSaveRequest(buttons=[], pages=pages), "Bearer invalid")
+        saved = await main.save_deck_config(main.DeckSaveRequest(buttons=[], pages=pages), f"Bearer {self.token}")
+        self.assertEqual(saved["version"], 2)
+        self.assertEqual(await main.get_deck_config(f"Bearer {self.token}", pages=True), saved)
+        self.assertEqual((await main.get_deck_config(f"Bearer {self.token}"))["buttons"], pages[0]["buttons"])
+
     async def test_authenticated_icon_profile_round_trip_and_validation(self) -> None:
         original = await main.get_deck_config(f"Bearer {self.token}")
         buttons = list(reversed(original["buttons"]))

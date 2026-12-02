@@ -100,13 +100,13 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=26"', self.html)
-        self.assertIn('src="/app.js?v=26"', self.html)
-        self.assertIn("pc-kontrol-shell-v26", self.service_worker)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=26")', self.js)
+        self.assertIn('href="/style.css?v=27"', self.html)
+        self.assertIn('src="/app.js?v=27"', self.html)
+        self.assertIn("pc-kontrol-shell-v27", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=27")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
-    def test_email_settings_mobile_and_v26_contract(self) -> None:
+    def test_email_settings_mobile_and_v27_contract(self) -> None:
         ids = {
             attrs.get("id")
             for _tag, attrs in self.parser.elements
@@ -116,7 +116,7 @@ class FrontendContractTests(unittest.TestCase):
             "email-settings-open", "email-settings-dialog", "email-settings-form",
             "email-provider", "email-smtp-host", "email-smtp-port", "email-smtp-enabled",
             "email-smtp-username", "email-smtp-password", "email-recipient",
-            "email-settings-test", "email-code-hint",
+            "email-settings-test",
         ):
             with self.subTest(element_id=element_id):
                 self.assertIn(element_id, ids)
@@ -131,23 +131,39 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('"/api/settings/email"', self.js)
         self.assertIn('"/api/settings/email/test"', self.js)
         self.assertIn("authHeaders(true)", self.js)
-        self.assertIn("Uzaktan kod almak için PC tepsisinden", self.html)
+
         self.assertIn("e-posta ayarları kaydedildi", self.js.casefold())
-        self.assertIn('href="/style.css?v=26"', self.html)
-        self.assertIn('src="/app.js?v=26"', self.html)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=26")', self.js)
-        self.assertIn("pc-kontrol-shell-v26", self.service_worker)
+        self.assertIn('href="/style.css?v=27"', self.html)
+        self.assertIn('src="/app.js?v=27"', self.html)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=27")', self.js)
+        self.assertIn("pc-kontrol-shell-v27", self.service_worker)
 
     def test_email_pairing_and_bounded_profile_recovery_contract(self) -> None:
         self.assertIn('id="email-code-send"', self.html)
-        self.assertIn('id="email-code-send" class="email-code-button" type="button" tabindex="-1"', self.html)
+        self.assertIn('id="email-code-send" class="email-code-button" type="button">Kodu E-postama Gönder</button>', self.html)
+        self.assertIn('</form>\n        <button id="email-code-send"', self.html)
+        email_button = next(attrs for tag, attrs in self.parser.elements if attrs.get("id") == "email-code-send")
+        self.assertNotIn("hidden", email_button)
+        self.assertNotEqual(email_button.get("tabindex"), "-1")
+        self.assertIn("emailCodeSendButton.hidden = false", self.js)
+        self.assertNotIn("emailCodeSendButton.hidden = true", self.js)
+        self.assertIn("6 haneli kod e-postanıza gönderildi.", self.js)
         self.assertIn('id="pairing-cancel-button"', self.html)
         self.assertIn('id="connection-cancel-button"', self.html)
         self.assertIn('id="alternate-profile-button"', self.html)
         self.assertIn('"/api/auth/email-status"', self.js)
         self.assertIn('"/api/auth/send-code-email"', self.js)
         self.assertIn('response.status === 429', self.js)
-        self.assertIn('"Kod e-postanıza gönderildi."', self.js)
+        send_email = self.js.split("async function sendPairingCodeEmail() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('apiUrl("/api/auth/send-code-email", baseUrl)', send_email)
+        self.assertIn('method: "POST"', send_email)
+        self.assertNotIn("state.emailConfigured", send_email)
+        self.assertIn("PC'de e-posta ayarı etkin değil.", send_email)
+        self.assertIn("Sunucuya ulaşılamadı, Tailscale'i kontrol edin.", send_email)
+        email_target = self.js.split("function emailTargetBaseUrl() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("remotePcAddress.value.trim()", email_target)
+        self.assertIn("pcAddress.value.trim()", email_target)
+        self.assertNotIn("readConnectionProfile", email_target)
         self.assertIn("function sendPairingCodeEmail()", self.js)
         self.assertIn("const FETCH_TIMEOUT_MS = 3500", self.js)
         self.assertIn("const WEBSOCKET_CONNECT_TIMEOUT_MS = 4000", self.js)
@@ -185,7 +201,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=26")', self.js)
+        self.assertIn('register("/sw.js?v=27")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -222,7 +238,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=26")', self.js)
+        self.assertIn('register("/sw.js?v=27")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -271,10 +287,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('JSON.stringify({ enabled })', self.js)
         self.assertIn("function renderVirtualDisplayStatus(status)", self.js)
         self.assertIn(".screen-virtual-display-button", self.css)
-        self.assertIn('register("/sw.js?v=26")', self.js)
-        self.assertIn("pc-kontrol-shell-v26", self.service_worker)
-        self.assertIn('"/style.css?v=26"', self.service_worker)
-        self.assertIn('"/app.js?v=26"', self.service_worker)
+        self.assertIn('register("/sw.js?v=27")', self.js)
+        self.assertIn("pc-kontrol-shell-v27", self.service_worker)
+        self.assertIn('"/style.css?v=27"', self.service_worker)
+        self.assertIn('"/app.js?v=27"', self.service_worker)
 
     def test_virtual_display_open_routes_to_added_monitor_and_close_waits_for_primary(self) -> None:
         self.assertIn('"3. Ekranı Kapat" : "3. Ekranı Aç"', self.js)

@@ -44,7 +44,6 @@ const remotePcAddress = document.querySelector("#remote-pc-address");
 const remotePcStatus = document.querySelector("#remote-pc-status");
 const emailCodeSendButton = document.querySelector("#email-code-send");
 const emailSendStatus = document.querySelector("#email-send-status");
-const emailCodeHint = document.querySelector("#email-code-hint");
 const emailSettingsOpenButton = document.querySelector("#email-settings-open");
 const emailSettingsDialog = document.querySelector("#email-settings-dialog");
 const emailSettingsCloseButton = document.querySelector("#email-settings-close");
@@ -161,6 +160,7 @@ const state = {
   emailCooldownUntil: 0,
   emailCountdownTimer: null,
   emailRecipientMasked: "",
+  emailFeedbackVersion: 0,
   emailSettingsBusy: false,
   emailStatusMessage: "",
   emailStatusKind: "",
@@ -527,18 +527,18 @@ function updateAlternateProfileButton() {
     : "Yerel Ağ Profili ile Dene";
 }
 
-function hideEmailControls(showSetupHint = false) {
+function resetEmailControls() {
   state.emailConfigured = false;
   state.emailBusy = false;
   state.emailRecipientMasked = "";
   state.emailStatusMessage = "";
   state.emailStatusKind = "";
   state.emailCooldownUntil = 0;
-  emailCodeSendButton.hidden = true;
+  state.emailFeedbackVersion += 1;
+  emailCodeSendButton.hidden = false;
   emailCodeSendButton.disabled = false;
   emailCodeSendButton.textContent = "Kodu E-postama Gönder";
   emailSendStatus.hidden = true;
-  emailCodeHint.hidden = !showSetupHint;
   emailSendStatus.textContent = "";
   window.clearInterval(state.emailCountdownTimer);
   state.emailCountdownTimer = null;
@@ -546,7 +546,7 @@ function hideEmailControls(showSetupHint = false) {
 
 function renderEmailControls() {
   const remaining = Math.max(0, Math.ceil((state.emailCooldownUntil - Date.now()) / 1000));
-  emailCodeSendButton.hidden = !state.emailConfigured;
+  emailCodeSendButton.hidden = false;
   emailCodeSendButton.disabled = state.emailBusy || remaining > 0;
   emailCodeSendButton.textContent = state.emailBusy
     ? "Gönderiliyor…"
@@ -556,7 +556,7 @@ function renderEmailControls() {
     .join(" ");
   emailSendStatus.textContent = message;
   emailSendStatus.dataset.kind = state.emailStatusKind;
-  emailSendStatus.hidden = !message || !state.emailConfigured;
+  emailSendStatus.hidden = !message;
   if (remaining === 0 && state.emailCountdownTimer !== null) {
     window.clearInterval(state.emailCountdownTimer);
     state.emailCountdownTimer = null;
@@ -569,74 +569,133 @@ function startEmailCountdown() {
   renderEmailControls();
 }
 
+function emailTargetBaseUrl() {
+  if (state.connectionMode === "usb") return USB_PC_URL;
+  if (state.connectionMode === "remote") {
+    const address = remotePcAddress.value.trim() || state.pcBaseUrl;
+    return normalizePcAddress(address);
+  }
+  if (state.pcBaseUrl) return state.pcBaseUrl;
+  const address = pcAddress.value.trim();
+  if (address) return normalizePcAddress(address);
+  if (!state.nativeMode) return normalizePcAddress(window.location.origin);
+  throw new Error("Önce bilgisayarı seçin veya IP adresini girin.");
+}
+
+function emailRequestIsCurrent(generation, mode) {
+  return generation === state.profileGeneration && mode === state.connectionMode;
+}
+
 async function refreshEmailStatus() {
   const baseUrl = state.pcBaseUrl;
   const generation = state.profileGeneration;
+  const feedbackVersion = state.emailFeedbackVersion;
   if (!baseUrl) {
-    hideEmailControls();
+    resetEmailControls();
     return;
   }
   try {
     const response = await fetchWithTimeout(apiUrl("/api/auth/email-status", baseUrl), { cache: "no-store" });
-    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl
+        || feedbackVersion !== state.emailFeedbackVersion) return;
     if (!response.ok) throw new Error("E-posta ayarları alınamadı.");
     const status = await response.json();
-    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
-    if (status.configured !== true) {
-      hideEmailControls(true);
+    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl
+        || feedbackVersion !== state.emailFeedbackVersion) return;
+    state.emailConfigured = status.configured === true;
+    state.emailRecipientMasked = state.emailConfigured && typeof status.recipient_masked === "string"
+      ? status.recipient_masked
+      : "";
+    if (!state.emailConfigured) {
+      state.emailCooldownUntil = 0;
+      state.emailStatusMessage = "PC'de e-posta ayarı etkin değil.";
+      state.emailStatusKind = "info";
+      renderEmailControls();
       return;
     }
-    state.emailConfigured = true;
-    emailCodeHint.hidden = true;
-    state.emailRecipientMasked = typeof status.recipient_masked === "string" ? status.recipient_masked : "";
     state.emailCooldownUntil = Date.now() + Math.max(0, Number(status.remaining_seconds) || 0) * 1000;
     state.emailStatusMessage = state.emailRecipientMasked
       ? `Kayıtlı alıcı: ${state.emailRecipientMasked}.`
       : "Kod bilgisayarda kayıtlı e-posta adresine gönderilir.";
-    state.emailStatusKind = "";
+    state.emailStatusKind = "info";
     if (state.emailCooldownUntil > Date.now()) startEmailCountdown();
     else renderEmailControls();
   } catch {
-    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) hideEmailControls(true);
+    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl
+        && feedbackVersion === state.emailFeedbackVersion) {
+      state.emailConfigured = false;
+      state.emailRecipientMasked = "";
+      renderEmailControls();
+    }
   }
 }
 
 async function sendPairingCodeEmail() {
-  if (!state.emailConfigured || !state.pcBaseUrl || state.emailBusy) return;
-  const baseUrl = state.pcBaseUrl;
+  if (state.emailBusy) return;
+  const remaining = Math.max(0, Math.ceil((state.emailCooldownUntil - Date.now()) / 1000));
+  if (remaining > 0) return;
+
+  let baseUrl;
+  try {
+    baseUrl = emailTargetBaseUrl();
+  } catch (error) {
+    state.emailStatusMessage = error.message || "Önce bilgisayar adresini seçin.";
+    state.emailStatusKind = "error";
+    renderEmailControls();
+    return;
+  }
+
+  const mode = state.connectionMode;
   const generation = state.profileGeneration;
+  state.emailFeedbackVersion += 1;
   state.emailBusy = true;
   state.emailStatusMessage = "E-posta gönderiliyor…";
-  state.emailStatusKind = "";
+  state.emailStatusKind = "info";
   renderEmailControls();
   try {
     const response = await fetchWithTimeout(apiUrl("/api/auth/send-code-email", baseUrl), {
       method: "POST",
       cache: "no-store",
     });
-    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (!emailRequestIsCurrent(generation, mode)) return;
     if (response.status === 429) {
       const retryAfter = Math.max(1, Number(response.headers.get("Retry-After")) || 60);
       state.emailCooldownUntil = Date.now() + retryAfter * 1000;
-      state.emailStatusMessage = "E-posta kısa süre önce gönderildi.";
+      state.emailStatusMessage = await readError(response, "E-posta kısa süre önce gönderildi.");
+      if (!emailRequestIsCurrent(generation, mode)) return;
       state.emailStatusKind = "error";
       startEmailCountdown();
       return;
     }
-    if (!response.ok) throw new Error(await readError(response, "E-posta gönderilemedi."));
+    if (!response.ok) {
+      const message = await readError(response, "E-posta gönderilemedi.");
+      if (!emailRequestIsCurrent(generation, mode)) return;
+      state.emailStatusMessage = response.status === 400 || response.status === 503
+        ? "PC'de e-posta ayarı etkin değil."
+        : message;
+      state.emailStatusKind = "error";
+      return;
+    }
     const result = await response.json();
-    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
+    if (!emailRequestIsCurrent(generation, mode)) return;
     const cooldown = Math.max(1, Number(result.cooldown_seconds) || 60);
     state.emailCooldownUntil = Date.now() + cooldown * 1000;
-    state.emailStatusMessage = "Kod e-postanıza gönderildi.";
+    state.emailStatusMessage = "6 haneli kod e-postanıza gönderildi.";
     state.emailStatusKind = "success";
     startEmailCountdown();
   } catch (error) {
-    if (generation !== state.profileGeneration || baseUrl !== state.pcBaseUrl) return;
-    state.emailStatusMessage = error.message || "E-posta gönderilemedi. Bağlantıyı ve SMTP ayarlarını kontrol edin.";
+    if (!emailRequestIsCurrent(generation, mode)) return;
+    const networkError = error instanceof TypeError || error.name === "AbortError";
+    state.emailStatusMessage = networkError
+      ? mode === "remote"
+        ? "Sunucuya ulaşılamadı, Tailscale'i kontrol edin."
+        : mode === "usb"
+          ? "Sunucuya ulaşılamadı. USB bağlantısını kontrol edin."
+          : "Sunucuya ulaşılamadı. Aynı Wi-Fi ağına bağlı olduğunuzu kontrol edin."
+      : error.message || "E-posta gönderilemedi. SMTP ayarlarını kontrol edin.";
     state.emailStatusKind = "error";
   } finally {
-    if (generation === state.profileGeneration && baseUrl === state.pcBaseUrl) {
+    if (emailRequestIsCurrent(generation, mode)) {
       state.emailBusy = false;
       renderEmailControls();
     }
@@ -813,7 +872,7 @@ function showPairing(message = "") {
     window.setTimeout(() => pairingCode.focus(), 0);
     void refreshEmailStatus();
   } else {
-    hideEmailControls();
+    resetEmailControls();
   }
   if (state.nativeMode && !hasSelectedPc && state.connectionMode === "local" && !pcList.childElementCount) {
     void discoverPcs();
@@ -828,7 +887,7 @@ function showConnectionPicker(message = "", mode = state.connectionMode, options
   state.selectedPcName = "";
   state.resumeProfileOnOnline = Boolean(options.autoResume);
   state.showAlternateProfileShortcut = Boolean(options.showAlternateProfile);
-  hideEmailControls();
+  resetEmailControls();
   void exitLandscapeFullscreen();
   appShell.hidden = true;
   pairingScreen.hidden = false;
@@ -974,7 +1033,7 @@ async function connectToPc(address, name = "", mode = state.connectionMode, auto
   state.pcBaseUrl = null;
   state.selectedPcName = "";
   state.emailCooldownUntil = 0;
-  hideEmailControls();
+  resetEmailControls();
   restoreScreenProfileForMode();
   appShell.hidden = true;
   pairingScreen.hidden = false;
@@ -3521,7 +3580,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=26").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=27").catch(() => {});
   }
 
   const mode = state.connectionMode;

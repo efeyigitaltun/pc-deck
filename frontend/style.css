@@ -387,7 +387,7 @@ button:disabled { opacity: .54; cursor: wait; }
 .form-message { min-height: 17px; margin: 0; color: #ff98a5; font-size: 11px; }
 .form-message[data-kind="info"] { color: #aeb8ff; }
 .security-note { margin: 18px 0 0; color: #8e95a2; font-size: 11px; line-height: 1.55; text-align: center; }
-.email-code-hint { margin: 2px 0 0; padding: 10px 11px; border: 1px solid rgba(137,152,255,.2); border-radius: 10px; color: #b5bdff; background: rgba(111,125,225,.08); font-size: 10px; line-height: 1.5; text-align: center; }
+
 .email-settings-dialog { width: min(calc(100% - 24px), 560px); max-height: min(92svh, 820px); }
 .email-settings-card { display: grid; gap: 10px; }
 .email-settings-description { margin: 0 0 2px; font-size: 11px; line-height: 1.5; }
@@ -444,9 +444,10 @@ button:disabled { opacity: .54; cursor: wait; }
 .pairing-form label, .pc-manual-form label { color: #c6cbd5; font-size: 12px; font-weight: 700; }
 .pairing-form input { min-height: 54px; padding: 0 14px; border: 1px solid #3a3d45; border-radius: 14px; color: var(--text); background: #0e0f12; font-size: 23px; font-variant-numeric: tabular-nums; letter-spacing: .28em; text-align: center; }
 .pairing-form .primary-button { min-height: 50px; margin-top: 3px; }
-.email-code-button { min-height: 42px; margin-top: 3px; padding: 0 12px; border: 1px solid rgba(91,224,187,.34); border-radius: 11px; color: #caffef; background: rgba(37,126,104,.16); font-size: 11px; font-weight: 750; cursor: pointer; }
+.email-code-button { width: 100%; min-height: 46px; margin-top: 10px; padding: 0 12px; border: 1px solid rgba(91,224,187,.48); border-radius: 11px; color: #caffef; background: rgba(37,126,104,.2); font-size: 12px; font-weight: 750; cursor: pointer; }
 .email-code-button:disabled { cursor: wait; }
-.email-send-status { min-height: 14px; margin: 0; font-size: 10px; line-height: 1.4; text-align: center; }
+.email-send-status { min-height: 14px; margin: 5px 0 0; font-size: 10px; line-height: 1.4; text-align: center; }
+.email-send-status[data-kind="info"] { color: #b5bdff; }
 .email-send-status[data-kind="error"] { color: #ff8997; }
 .email-send-status[data-kind="success"] { color: #69dcb4; }
 .pairing-card > .connection-cancel-button { width: 100%; min-height: 40px; margin-top: 9px; }

@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=26">
+    <link rel="stylesheet" href="/style.css?v=27">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -57,10 +57,9 @@
           <input id="pairing-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" minlength="6" placeholder="000000" aria-describedby="pairing-message" required>
           <button class="primary-button" type="submit">Güvenli şekilde eşleştir</button>
           <p id="pairing-message" class="form-message" role="status" aria-live="polite"></p>
-          <button id="email-code-send" class="email-code-button" type="button" tabindex="-1" hidden>Kodu E-postama Gönder</button>
-          <p id="email-send-status" class="muted email-send-status" role="status" aria-live="polite" hidden></p>
-          <p id="email-code-hint" class="muted email-code-hint" hidden>Uzaktan kod almak için PC tepsisinden veya bağlıyken Ayarlar'dan e-posta tanımlayın.</p>
         </form>
+        <button id="email-code-send" class="email-code-button" type="button">Kodu E-postama Gönder</button>
+        <p id="email-send-status" class="muted email-send-status" role="status" aria-live="polite" hidden></p>
         <button id="pairing-cancel-button" class="pc-change-button connection-cancel-button" type="button" hidden>İptal / Ağ Değiştir</button>
         <button id="alternate-profile-button" class="alternate-profile-button" type="button" tabindex="-1" hidden></button>
         <p class="security-note">Kod yalnızca bir kez kullanılabilir. Bu kodu güvendiğiniz cihazlarla paylaşın.</p>
@@ -334,6 +333,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=26" defer></script>
+    <script src="/app.js?v=27" defer></script>
   </body>
 </html>

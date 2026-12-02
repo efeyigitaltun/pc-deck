@@ -151,7 +151,18 @@ button:disabled { opacity: .54; cursor: wait; }
 .deck-brand-logo { filter: drop-shadow(0 1px 3px rgba(0,0,0,.32)); }
 .template-icon .deck-brand-logo { width: 100%; height: 100%; }
 .deck-remove-mark { position: absolute; z-index: 2; top: 5px; right: 5px; display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid rgba(255,255,255,.38); border-radius: 50%; color: white; background: #d94758; box-shadow: 0 2px 6px rgba(0,0,0,.5); font-size: 19px; line-height: 1; }
-.deck-grid.is-editing .deck-key { animation: edit-wiggle .24s ease-in-out infinite alternate; }
+.deck-grid.is-editing .deck-key { animation: edit-wiggle .24s ease-in-out infinite alternate; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.deck-grid.is-editing .deck-key.is-dragging { opacity: .55; animation: none; cursor: grabbing; }
+.deck-grid.is-editing .deck-key.is-drop-target { outline: 3px solid #65d6ad; outline-offset: 2px; }
+.deck-profile-tools, .deck-icon-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.deck-profile-tools .secondary-button { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
+.deck-profile-tools input:focus-visible + label { outline: 2px solid currentColor; }
+.deck-icon-preview { display: grid; place-items: center; width: 128px; height: 128px; margin: 18px auto; }
+.deck-icon-preview img, .deck-icon-preview svg { width: 100%; height: 100%; object-fit: contain; }
+#deck-icon-file { width: 100%; margin-top: 10px; }
+#deck-icon-message { overflow-wrap: anywhere; }
+#deck-button-delete { color: #ff8080; }
+#panel-deck.is-fullscreen .deck-profile-tools, #panel-deck:fullscreen .deck-profile-tools { display: none; }
 .deck-grid.is-editing .deck-key:nth-child(even) { animation-delay: .08s; }
 @keyframes edit-wiggle { from { transform: rotate(-.5deg); } to { transform: rotate(.5deg); } }
 .deck-foot { display: flex; align-items: center; justify-content: center; gap: 11px; margin: 15px 0 0; color: #555a64; font-size: 8px; font-weight: 800; letter-spacing: .2em; }

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import io
 import json
 import re
 import threading
@@ -9,10 +12,14 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 from urllib.parse import urlsplit
 
+from PIL import Image
+
 from .paths import data_file_path
 from .system_control import BLOCKED_CUSTOM_EXECUTABLES, SystemController
 
 MAX_BUTTONS = 15
+MAX_ICON_BYTES = 48 * 1024
+MAX_ICON_EDGE = 128
 SUPPORTED_ICONS = frozenset({
     "discord", "steam", "epic", "spotify", "youtube", "opera",
     "volume-down", "volume-up", "mute", "play-pause", "twitch",
@@ -94,7 +101,8 @@ class DeckConfigStore:
 
     @classmethod
     def _validate_button(cls, button: Any) -> dict[str, Any]:
-        if not isinstance(button, dict) or set(button) != {"id", "name", "icon", "color", "action"}:
+        required = {"id", "name", "icon", "color", "action"}
+        if not isinstance(button, dict) or set(button) not in (required, required | {"icon_image"}):
             raise DeckConfigError("Her Deck tuşu id, name, icon, color ve action içermeli.")
 
         button_id = button["id"]
@@ -114,13 +122,42 @@ class DeckConfigStore:
         if not isinstance(color, str) or not _COLOR_PATTERN.fullmatch(color):
             raise DeckConfigError("Tuş rengi #RRGGBB biçiminde olmalı.")
         action = cls._validate_action(button["action"])
-        return {
+        normalized = {
             "id": button_id,
             "name": name.strip(),
             "icon": icon,
             "color": color.upper(),
             "action": action,
         }
+        if "icon_image" in button:
+            normalized["icon_image"] = cls._validate_icon_image(button["icon_image"])
+        return normalized
+
+    @staticmethod
+    def _validate_icon_image(value: Any) -> str:
+        prefix = "data:image/png;base64,"
+        if (
+            not isinstance(value, str)
+            or not value.startswith(prefix)
+            or len(value) > len(prefix) + 4 * ((MAX_ICON_BYTES + 2) // 3)
+        ):
+            raise DeckConfigError("Özel ikon en fazla 48 KiB PNG olmalı.")
+        try:
+            raw = base64.b64decode(value[len(prefix):], validate=True)
+            if len(raw) > MAX_ICON_BYTES:
+                raise ValueError("Icon too large")
+            with Image.open(io.BytesIO(raw)) as picture:
+                if picture.format != "PNG" or not all(1 <= edge <= MAX_ICON_EDGE for edge in picture.size):
+                    raise ValueError("Invalid image format or dimensions")
+                if getattr(picture, "n_frames", 1) != 1:
+                    raise ValueError("Animated icon")
+                picture.verify()
+            # PNG checksums alone do not guarantee that IDAT pixels can decode.
+            with Image.open(io.BytesIO(raw)) as picture:
+                picture.load()
+        except (ValueError, OSError, SyntaxError, binascii.Error, Image.DecompressionBombError) as exc:
+            raise DeckConfigError("Özel ikon geçerli, hareketsiz ve en fazla 128×128 PNG olmalı.") from exc
+        return value
 
     @classmethod
     def _validate_action(cls, action: Any) -> dict[str, str]:

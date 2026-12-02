@@ -165,6 +165,20 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ## Sorun Giderme
 
+### Deck ikonları, sıralama ve profil yedekleme
+
+- Deck'te **Düzenle** düğmesini açın. Tuşları parmağınızla veya fareyle sürükleyip başka bir tuşun üzerinde bırakarak sıralayın. Sıra bilgisayarda kalıcı kaydedilir; normal kullanım modunda kaydırma ve komut gönderme devam eder.
+- Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
+- En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
+- **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
+- Frontend önbellek sürümü `v28`'dir. Native dosya kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+
+### USB bağlantısında ekran yönetimi
+
+USB Kablo (Ağsız), `http://127.0.0.1:8000` üzerinden aynı yetkili ekran API'lerini kullanır; ekran yayını `local` kalitesindedir. İnternet bağlantısı veya `navigator.onLine` şartı yoktur. Ekran yönetimi için yalnız bilgisayarın Windows desteği ve tepsi menüsünde seçilmiş sanal ekran hedefi gerekir.
+
+Ekran topolojisi değiştirme ve monitör listeleme isteklerinin zaman aşımı 15 saniyedir. Genel bağlantı sorguları 3,5 saniye olarak kalır. Önceki 3,5 saniyelik ortak sınır, backend'in 3 saniyeye kadar monitör beklemesine eklenen Windows işlem süresini karşılamayabiliyordu. Durum sorgusu hataları artık arayüzde açıklamasıyla gösterilir; **Monitörleri yenile** tekrar sorgular. Bu kusur otomatik olarak doğrulanmıştır; belirli bir telefondaki USB arızasının tek nedeni olduğunu göstermek için fiziksel cihaz testi gerekir.
+
 ### PC bulunamıyor veya bağlantı kurulamıyor
 
 - Telefon ve PC'nin aynı yerel ağa bağlı olduğunu doğrulayın.

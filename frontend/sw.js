@@ -1,8 +1,8 @@
-const CACHE_NAME = "pc-kontrol-shell-v27";
+const CACHE_NAME = "pc-kontrol-shell-v28";
 const APP_SHELL = [
   "/",
-  "/style.css?v=27",
-  "/app.js?v=27",
+  "/style.css?v=28",
+  "/app.js?v=28",
   "/manifest.json",
   "/icon.svg",
   "/assets/icons/discord.svg",

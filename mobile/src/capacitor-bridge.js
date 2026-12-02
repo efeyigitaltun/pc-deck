@@ -9,4 +9,5 @@ window.PcDeckBridge = {
   setKeepScreenOn: (options) => PcDeckNative.setKeepScreenOn(options),
   setOrientation: (options) => PcDeckNative.setOrientation(options),
   setImmersiveMode: (options) => PcDeckNative.setImmersiveMode(options),
+  saveDeckProfile: (options) => PcDeckNative.saveDeckProfile(options),
 };

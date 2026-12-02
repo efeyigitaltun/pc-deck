@@ -24,6 +24,50 @@ class ElementCollector(HTMLParser):
 
 
 class FrontendContractTests(unittest.TestCase):
+    def test_deck_customization_and_screen_timeouts_behavior(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js is required for Deck interaction tests")
+        result = subprocess.run(
+            [node, str(ROOT / "tests" / "test_deck_interactions.js")],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_custom_icons_reorder_and_profile_controls_are_available(self) -> None:
+        for element_id in (
+            "deck-icon-editor", "deck-icon-file", "deck-icon-preview", "deck-icon-reset",
+            "deck-icon-save", "deck-button-delete", "deck-export", "deck-import",
+            "deck-move-before", "deck-move-after",
+        ):
+            self.assertIn(f'id="{element_id}"', self.html)
+        for event in ("pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"):
+            self.assertIn(f'deckGrid.addEventListener("{event}"', self.js)
+        self.assertIn("touch-action: none", self.css.split(".deck-grid.is-editing .deck-key {", 1)[1].split("}", 1)[0])
+        self.assertIn('canvas.toDataURL("image/png")', self.js)
+        self.assertNotIn("localStorage.setItem", self.js.split("async function resizeDeckIcon(", 1)[1].split("document.addEventListener", 1)[0])
+
+    def test_screen_apis_have_topology_timeout_and_visible_errors(self) -> None:
+        self.assertIn("const SCREEN_API_TIMEOUT_MS = 15000", self.js)
+        for start in (
+            "async function refreshVirtualDisplayStatus()",
+            "async function refreshScreenMonitors(",
+            'virtualDisplayToggle.addEventListener("click"',
+        ):
+            body = self.js.split(start, 1)[1].split("\n}", 1)[0]
+            self.assertIn("}, SCREEN_API_TIMEOUT_MS)", body)
+            self.assertNotIn("navigator.onLine", body)
+        self.assertIn("Windows ekran yanıtı zaman aşımına uğradı", self.js)
+
+    def test_android_profile_export_uses_system_document_picker(self) -> None:
+        bridge = (ROOT / "mobile/src/capacitor-bridge.js").read_text(encoding="utf-8")
+        plugin = (ROOT / "mobile/android/app/src/main/java/com/pcdeck/kontrol/PcDeckNativePlugin.java").read_text(encoding="utf-8")
+        self.assertIn("PcDeckBridge.saveDeckProfile", self.js)
+        self.assertIn("saveDeckProfile: (options) => PcDeckNative.saveDeckProfile(options)", bridge)
+        self.assertIn("Intent.ACTION_CREATE_DOCUMENT", plugin)
+        self.assertIn("@ActivityCallback", plugin)
+        self.assertIn('openOutputStream(uri, "wt")', plugin)
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
@@ -100,10 +144,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=27"', self.html)
-        self.assertIn('src="/app.js?v=27"', self.html)
-        self.assertIn("pc-kontrol-shell-v27", self.service_worker)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=27")', self.js)
+        self.assertIn('href="/style.css?v=28"', self.html)
+        self.assertIn('src="/app.js?v=28"', self.html)
+        self.assertIn("pc-kontrol-shell-v28", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=28")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_email_settings_mobile_and_v27_contract(self) -> None:
@@ -133,10 +177,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("authHeaders(true)", self.js)
 
         self.assertIn("e-posta ayarları kaydedildi", self.js.casefold())
-        self.assertIn('href="/style.css?v=27"', self.html)
-        self.assertIn('src="/app.js?v=27"', self.html)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=27")', self.js)
-        self.assertIn("pc-kontrol-shell-v27", self.service_worker)
+        self.assertIn('href="/style.css?v=28"', self.html)
+        self.assertIn('src="/app.js?v=28"', self.html)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=28")', self.js)
+        self.assertIn("pc-kontrol-shell-v28", self.service_worker)
 
     def test_email_pairing_and_bounded_profile_recovery_contract(self) -> None:
         self.assertIn('id="email-code-send"', self.html)
@@ -201,7 +245,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=27")', self.js)
+        self.assertIn('register("/sw.js?v=28")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -238,7 +282,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=27")', self.js)
+        self.assertIn('register("/sw.js?v=28")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -287,10 +331,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('JSON.stringify({ enabled })', self.js)
         self.assertIn("function renderVirtualDisplayStatus(status)", self.js)
         self.assertIn(".screen-virtual-display-button", self.css)
-        self.assertIn('register("/sw.js?v=27")', self.js)
-        self.assertIn("pc-kontrol-shell-v27", self.service_worker)
-        self.assertIn('"/style.css?v=27"', self.service_worker)
-        self.assertIn('"/app.js?v=27"', self.service_worker)
+        self.assertIn('register("/sw.js?v=28")', self.js)
+        self.assertIn("pc-kontrol-shell-v28", self.service_worker)
+        self.assertIn('"/style.css?v=28"', self.service_worker)
+        self.assertIn('"/app.js?v=28"', self.service_worker)
 
     def test_virtual_display_open_routes_to_added_monitor_and_close_waits_for_primary(self) -> None:
         self.assertIn('"3. Ekranı Kapat" : "3. Ekranı Aç"', self.js)

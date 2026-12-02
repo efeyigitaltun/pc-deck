@@ -9,9 +9,23 @@ from fastapi import HTTPException
 from backend import main
 from backend.auth import PairingAuth
 from backend.deck_config import DeckConfigStore
+from tests.test_deck_images import png_icon
 
 
 class DeckApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authenticated_icon_profile_round_trip_and_validation(self) -> None:
+        original = await main.get_deck_config(f"Bearer {self.token}")
+        buttons = list(reversed(original["buttons"]))
+        buttons[0]["icon_image"] = png_icon()
+        saved = await main.save_deck_config(main.DeckSaveRequest(buttons=buttons), f"Bearer {self.token}")
+        self.assertEqual(saved["buttons"], buttons)
+        self.assertEqual(await main.get_deck_config(f"Bearer {self.token}"), saved)
+        buttons[0] = {**buttons[0], "icon_image": "data:image/svg+xml,<svg/>"}
+        with self.assertRaises(HTTPException) as error:
+            await main.save_deck_config(main.DeckSaveRequest(buttons=buttons), f"Bearer {self.token}")
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(await main.get_deck_config(f"Bearer {self.token}"), saved)
+
     async def asyncSetUp(self) -> None:
         self.temp_dir = TemporaryDirectory()
         self.old_auth = main.auth_manager

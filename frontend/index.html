@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=27">
+    <link rel="stylesheet" href="/style.css?v=28">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -135,6 +135,12 @@
               <span>Yatay Tam Ekran</span>
             </button>
             <div id="deck-grid" class="deck-grid" aria-label="Uygulama ve medya tuşları" aria-busy="true"></div>
+            <div class="deck-profile-tools">
+              <button id="deck-reload" type="button" class="secondary-button" hidden>Deck'i yeniden yükle</button>
+              <button id="deck-export" type="button" class="secondary-button">Profili dışa aktar</button>
+              <input id="deck-import" class="sr-only" type="file" accept="application/json,.json">
+              <label class="secondary-button" for="deck-import">Profil içe aktar</label>
+            </div>
             <div id="deck-fullscreen-controls" class="deck-fullscreen-controls" role="group" aria-label="Hardware Deck tam ekran kontrolleri">
               <button id="deck-fullscreen-exit" class="deck-fullscreen-exit" type="button" aria-label="Tam ekrandan çık" title="Tam Ekrandan Çık" hidden>
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 8 4 4m0 0v4m0-4h4m4 12 4 4m0 0v-4m0 4h-4M16 8l4-4m0 0h-4m4 0v4M8 16l-4 4m0 0h4m-4 0v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -273,6 +279,23 @@
         </section>
       </dialog>
 
+      <dialog id="deck-icon-editor" class="editor-dialog" aria-labelledby="deck-icon-heading">
+        <div class="sheet-header"><h2 id="deck-icon-heading">Tuşu düzenle</h2><button id="deck-icon-close" class="icon-button" type="button" aria-label="Düzenleyiciyi kapat">×</button></div>
+        <p class="muted">Sıralamak için düzenleme modunda tuşu sürükleyin veya aşağıdaki okları kullanın.</p>
+        <div id="deck-icon-preview" class="deck-icon-preview" aria-label="İkon önizlemesi"></div>
+        <label for="deck-icon-file">Özel PNG / WebP ikon seç</label>
+        <input id="deck-icon-file" type="file" accept="image/png,image/webp,.png,.webp">
+        <p class="input-hint">En fazla 4 MB. İkon 128×128 PNG olarak bilgisayarda saklanır.</p>
+        <p id="deck-icon-message" role="status" aria-live="polite"></p>
+        <div class="deck-icon-actions">
+          <button id="deck-icon-reset" type="button" class="secondary-button">Varsayılan ikon</button>
+          <button id="deck-icon-save" type="button" class="primary-button">İkonu kaydet</button>
+          <button id="deck-move-before" type="button" class="secondary-button" aria-label="Tuşu bir önceki sıraya taşı">← Önceki</button>
+          <button id="deck-move-after" type="button" class="secondary-button" aria-label="Tuşu bir sonraki sıraya taşı">Sonraki →</button>
+          <button id="deck-button-delete" type="button" class="secondary-button">Tuşu sil</button>
+        </div>
+      </dialog>
+
       <dialog id="app-editor" class="editor-dialog" aria-labelledby="editor-heading">
         <div class="sheet-header"><div><p class="eyebrow">DECK AYARLARI</p><h2 id="editor-heading">Uygulama ekle</h2></div><button id="editor-close" class="icon-button" type="button" aria-label="Uygulama ekleme penceresini kapat"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button></div>
         <div class="template-section"><h3>Hazır şablonlar</h3><p class="muted">Bir tuşla Deck'e ekleyin.</p><span class="sr-only">Twitch OBS VS Code CapCut WhatsApp</span><div id="template-grid" class="template-grid"></div></div>
@@ -333,6 +356,6 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=27" defer></script>
+    <script src="/app.js?v=28" defer></script>
   </body>
 </html>

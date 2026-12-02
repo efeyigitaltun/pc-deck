@@ -2,7 +2,9 @@ package com.pcdeck.kontrol;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.view.Window;
 import android.view.WindowManager;
@@ -10,6 +12,7 @@ import android.view.WindowManager;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.activity.result.ActivityResult;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -17,8 +20,12 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.ActivityCallback;
 
 import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.OutputStream;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -33,6 +40,45 @@ import java.util.Map;
 public class PcDeckNativePlugin extends Plugin {
     private static final int DISCOVERY_PORT = 45890;
     private static final int MAX_PACKET_SIZE = 1024;
+
+    @PluginMethod
+    public void saveDeckProfile(PluginCall call) {
+        String content = call.getString("content");
+        if (content == null || content.getBytes(StandardCharsets.UTF_8).length > 1500000) {
+            call.reject("Profil dosyası en fazla 1,5 MB olmalı.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "pc-deck-profile.json");
+        startActivityForResult(call, intent, "profileFileCreated");
+    }
+
+    @ActivityCallback
+    private void profileFileCreated(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        Uri uri = data == null ? null : data.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            JSObject response = new JSObject();
+            response.put("saved", false);
+            call.resolve(response);
+            return;
+        }
+        new Thread(() -> {
+            try (OutputStream output = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+                if (output == null) throw new IOException("Dosya açılamadı.");
+                String content = call.getString("content", "");
+                output.write(content.getBytes(StandardCharsets.UTF_8));
+                JSObject response = new JSObject();
+                response.put("saved", true);
+                call.resolve(response);
+            } catch (Exception error) {
+                call.reject("Profil dosyası kaydedilemedi.", error);
+            }
+        }, "pc-deck-profile-export").start();
+    }
 
     @PluginMethod
     public void discover(PluginCall call) {

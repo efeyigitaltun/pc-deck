@@ -23,7 +23,7 @@ class PairingRateLimited(Exception):
 
 
 class PairingAuth:
-    """Issue one startup pairing code and manage persistent device tokens."""
+    """Maintain an active pairing code and persistent device tokens."""
 
     MAX_FAILED_ATTEMPTS = 5
     LOCKOUT_SECONDS = 300
@@ -86,8 +86,24 @@ class PairingAuth:
         )
         temporary_path.replace(self.data_path)
 
+    @staticmethod
+    def _is_valid_pairing_code(code: object) -> bool:
+        return (
+            isinstance(code, str)
+            and len(code) == 6
+            and code.isascii()
+            and code.isdecimal()
+        )
+
+    @staticmethod
+    def _generate_pairing_code(previous: object) -> str:
+        while True:
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            if code != previous:
+                return code
+
     def pair(self, code: str, client_key: str) -> str | None:
-        """Consume the pairing code and return a new token, or None if invalid."""
+        """Pair one device and immediately rotate the active code."""
         now = time.monotonic()
         with self._lock:
             attempts, locked_until = self._failed_attempts.get(client_key, (0, 0.0))
@@ -97,16 +113,13 @@ class PairingAuth:
                 self._failed_attempts.pop(client_key, None)
                 attempts = 0
 
-            valid_code_format = (
-                isinstance(code, str)
-                and len(code) == 6
-                and code.isascii()
-                and code.isdecimal()
-            )
+            active_code = self._pairing_code
+            valid_code_format = self._is_valid_pairing_code(code)
             if (
-                self._pairing_code is None
+                not isinstance(active_code, str)
+                or not self._is_valid_pairing_code(active_code)
                 or not valid_code_format
-                or not secrets.compare_digest(code, self._pairing_code)
+                or not secrets.compare_digest(code, active_code)
             ):
                 attempts += 1
                 if attempts >= self.MAX_FAILED_ATTEMPTS:
@@ -125,19 +138,23 @@ class PairingAuth:
             }]
             self._save_devices(devices)
             self._devices = devices
-            self._pairing_code = None
+            self._pairing_code = self._generate_pairing_code(active_code)
             self._failed_attempts.pop(client_key, None)
             return token
 
-    def regenerate_pairing_code(self) -> str:
-        """Replace the pending pairing code without changing existing tokens."""
+    def ensure_pairing_code(self) -> str:
+        """Return a valid active code, creating one if the current state is invalid."""
         with self._lock:
-            previous = self._pairing_code
-            while True:
-                code = f"{secrets.randbelow(1_000_000):06d}"
-                if code != previous:
-                    self._pairing_code = code
-                    return code
+            if not self._is_valid_pairing_code(self._pairing_code):
+                self._pairing_code = self._generate_pairing_code(self._pairing_code)
+            assert self._pairing_code is not None
+            return self._pairing_code
+
+    def regenerate_pairing_code(self) -> str:
+        """Replace the active pairing code without changing existing tokens."""
+        with self._lock:
+            self._pairing_code = self._generate_pairing_code(self._pairing_code)
+            return self._pairing_code
 
     def is_valid(self, token: str | None) -> bool:
         if not isinstance(token, str) or not token:

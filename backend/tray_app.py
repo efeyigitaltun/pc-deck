@@ -31,6 +31,7 @@ from backend.email_notifier import (
 from backend.main import (
     active_device_registry,
     app,
+    set_pairing_code_menu_refresh,
     shutdown_virtual_display,
     usb_bridge_manager,
     virtual_display_manager,
@@ -95,6 +96,16 @@ def _refresh_usb_tray() -> None:
         icon.update_menu()
     except Exception:
         logger.exception("USB durumu değişikliği tepsi menüsüne uygulanamadı")
+
+
+def _refresh_pairing_code_tray() -> None:
+    icon = _active_tray_icon
+    if icon is None:
+        return
+    try:
+        icon.update_menu()
+    except Exception:
+        logger.exception("Eşleştirme kodu değişikliği tepsi menüsüne uygulanamadı")
 
 
 def create_tray_image() -> Image.Image:
@@ -267,10 +278,11 @@ def _build_virtual_display_menu() -> pystray.Menu:
 
 
 def _send_pairing_code_email(icon: pystray.Icon) -> None:
-    pairing_code = auth_manager.pairing_code
-    if pairing_code is None:
-        icon.notify("Bu oturumun eşleştirme kodu kullanıldı. Önce kodu yenileyin.", "PC Kontrol Merkezi")
-        return
+    pairing_code = auth_manager.ensure_pairing_code()
+    try:
+        icon.update_menu()
+    except Exception:
+        logger.exception("E-posta gönderiminden önce tepsi menüsü güncellenemedi")
     try:
         email_notifier.send_pairing_code(pairing_code, get_tailscale_ip())
     except EmailRateLimited as exc:
@@ -653,6 +665,7 @@ def run_tray_app() -> None:
     )
     global _active_tray_icon
     _active_tray_icon = icon
+    set_pairing_code_menu_refresh(_refresh_pairing_code_tray)
     active_device_registry.set_change_callback(_refresh_device_tray)
     usb_bridge_manager.set_change_callback(_refresh_usb_tray)
     _refresh_device_tray()
@@ -662,6 +675,7 @@ def run_tray_app() -> None:
     finally:
         active_device_registry.set_change_callback(None)
         usb_bridge_manager.set_change_callback(None)
+        set_pairing_code_menu_refresh(None)
         _active_tray_icon = None
         try:
             shutdown_virtual_display()

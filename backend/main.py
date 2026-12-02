@@ -9,7 +9,7 @@ import json
 import logging
 import socket
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -69,6 +69,24 @@ VIRTUAL_MONITOR_POLL_INTERVAL = 0.25
 active_websockets: dict[WebSocket, str] = {}
 active_screen_websockets: dict[WebSocket, str] = {}
 logger = logging.getLogger(__name__)
+_pairing_code_menu_refresh: Callable[[], None] | None = None
+
+
+def set_pairing_code_menu_refresh(callback: Callable[[], None] | None) -> None:
+    global _pairing_code_menu_refresh
+    _pairing_code_menu_refresh = callback
+
+
+def refresh_pairing_code_menu() -> None:
+    callback = _pairing_code_menu_refresh
+    if callback is None:
+        return
+    try:
+        callback()
+    except Exception:
+        logger.exception("Eşleştirme kodu değişikliği tepsi menüsüne uygulanamadı")
+
+
 system_controller = SystemController()
 deck_config_store = DeckConfigStore()
 screen_capture = ScreenCapture()
@@ -355,12 +373,8 @@ async def send_email_settings_test(
 
 @app.post("/api/auth/send-code-email")
 async def send_pairing_code_email() -> dict[str, Any]:
-    pairing_code = auth_manager.pairing_code
-    if pairing_code is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Etkin eşleştirme kodu yok. Tepsi menüsünden kodu yenileyin.",
-        )
+    pairing_code = auth_manager.ensure_pairing_code()
+    refresh_pairing_code_menu()
     try:
         cooldown = await asyncio.to_thread(
             email_notifier.send_pairing_code,
@@ -426,12 +440,19 @@ async def pair_device(payload: PairRequest, request: Request) -> dict[str, str]:
         ) from exc
 
     if token is None:
-        raise HTTPException(status_code=401, detail="Eşleştirme kodu geçersiz veya daha önce kullanılmış.")
+        raise HTTPException(
+            status_code=401,
+            detail=(
+                "Kod geçersiz veya daha önce kullanılmış. "
+                "Yeni kodu PC'den görebilir veya e-posta ile isteyebilirsiniz."
+            ),
+        )
     active_device_registry.set_identity(
         token,
         payload.device_name,
         request.client.host if request.client else "Bilinmiyor",
     )
+    refresh_pairing_code_menu()
     return {"device_token": token}
 
 

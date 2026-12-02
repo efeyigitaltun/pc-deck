@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from backend import tray_app
+from backend import main, tray_app
 from backend.device_registry import ConnectedDevice
 
 
@@ -86,6 +86,31 @@ class TrayAppLoggingTests(unittest.TestCase):
 
         send_email.assert_called_once_with(icon)
         open_settings.assert_called_once_with(icon, settings_item)
+
+    def test_tray_email_send_uses_a_valid_active_code(self) -> None:
+        icon = SimpleNamespace(update_menu=Mock(), notify=Mock())
+        with (
+            patch.object(tray_app.auth_manager, "ensure_pairing_code", return_value="123456") as ensure_code,
+            patch.object(tray_app.email_notifier, "send_pairing_code") as send_email,
+            patch.object(tray_app, "get_tailscale_ip", return_value="100.64.0.8"),
+        ):
+            tray_app._send_pairing_code_email(icon)
+
+        ensure_code.assert_called_once_with()
+        send_email.assert_called_once_with("123456", "100.64.0.8")
+        icon.update_menu.assert_called_once_with()
+        icon.notify.assert_called_once_with("Eşleştirme kodu e-postaya gönderildi.", "PC Kontrol Merkezi")
+
+    def test_pairing_code_refresh_callback_updates_active_tray_menu(self) -> None:
+        icon = SimpleNamespace(update_menu=Mock())
+        with patch.object(tray_app, "_active_tray_icon", icon):
+            tray_app.set_pairing_code_menu_refresh(tray_app._refresh_pairing_code_tray)
+            try:
+                main.refresh_pairing_code_menu()
+            finally:
+                tray_app.set_pairing_code_menu_refresh(None)
+
+        icon.update_menu.assert_called_once_with()
 
     def test_tray_menu_lists_connected_device_names_and_addresses(self) -> None:
         with (

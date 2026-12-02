@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
@@ -25,7 +26,6 @@ class EmailApiTests(unittest.IsolatedAsyncioTestCase):
         assert pairing_code is not None
         self.token = self.auth.pair(pairing_code, "trusted-test-device")
         assert self.token is not None
-        self.auth.regenerate_pairing_code()
         main.auth_manager = self.auth
         main.email_notifier = self.notifier
 
@@ -74,6 +74,77 @@ class EmailApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(message["To"], "owner@example.com")
         self.assertIn(pairing_code, message.get_body().get_content())
         self.assertIn("100.64.0.8", message.get_body().get_content())
+
+    async def test_pairing_rotates_code_and_email_sends_the_new_code(self) -> None:
+        self.configure_email()
+        old_code = self.auth.pairing_code
+        assert old_code is not None
+        request = SimpleNamespace(client=SimpleNamespace(host="192.168.1.42"))
+        smtp = Mock()
+        smtp.__enter__ = Mock(return_value=smtp)
+        smtp.__exit__ = Mock(return_value=False)
+
+        with (
+            patch("backend.email_notifier.smtplib.SMTP", return_value=smtp),
+            patch.object(main, "get_tailscale_ip", return_value="100.64.0.8"),
+            patch.object(main.active_device_registry, "set_identity") as set_identity,
+            patch.object(main, "refresh_pairing_code_menu") as refresh_menu,
+        ):
+            paired = await main.pair_device(
+                main.PairRequest(code=old_code, device_name="new-phone"),
+                request,
+            )
+            new_code = self.auth.pairing_code
+            self.assertIsNotNone(new_code)
+            assert new_code is not None
+            self.assertNotEqual(new_code, old_code)
+
+            sent = await main.send_pairing_code_email()
+            email_message = smtp.send_message.call_args.args[0]
+            email_body = email_message.get_body().get_content()
+
+            with self.assertRaises(HTTPException) as stale_code_error:
+                await main.pair_device(
+                    main.PairRequest(code=old_code, device_name="old-phone"),
+                    request,
+                )
+            next_pair = await main.pair_device(
+                main.PairRequest(code=new_code, device_name="next-phone"),
+                request,
+            )
+
+        self.assertIn("device_token", paired)
+        self.assertEqual(sent, {"sent": True, "cooldown_seconds": 60})
+        self.assertIn(new_code, email_body)
+        self.assertNotIn(old_code, email_body)
+        self.assertEqual(stale_code_error.exception.status_code, 401)
+        self.assertEqual(
+            stale_code_error.exception.detail,
+            "Kod geçersiz veya daha önce kullanılmış. "
+            "Yeni kodu PC'den görebilir veya e-posta ile isteyebilirsiniz.",
+        )
+        self.assertIn("device_token", next_pair)
+        self.assertEqual(set_identity.call_count, 2)
+        self.assertEqual(refresh_menu.call_count, 3)
+
+    async def test_send_code_email_repairs_missing_code_before_sending(self) -> None:
+        self.configure_email()
+        old_code = self.auth.pairing_code
+        self.auth._pairing_code = None
+        smtp = Mock()
+        smtp.__enter__ = Mock(return_value=smtp)
+        smtp.__exit__ = Mock(return_value=False)
+
+        with patch("backend.email_notifier.smtplib.SMTP", return_value=smtp):
+            result = await main.send_pairing_code_email()
+
+        new_code = self.auth.pairing_code
+        self.assertIsNotNone(new_code)
+        assert new_code is not None
+        self.assertNotEqual(new_code, old_code)
+        self.assertEqual(result, {"sent": True, "cooldown_seconds": 60})
+        message = smtp.send_message.call_args.args[0]
+        self.assertIn(new_code, message.get_body().get_content())
 
     async def test_rate_limit_returns_http_429_with_retry_after(self) -> None:
         self.configure_email()

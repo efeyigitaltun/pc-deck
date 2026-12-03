@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const scope={window:{}};vm.runInNewContext(fs.readFileSync('frontend/widget-layout.js','utf8'),scope);
+const {geometry,normalize}=scope.window.PcDeckLayout;
+assert.equal(normalize({fraction:999,height:-4}).fraction,1);
+assert.equal(normalize({fraction:NaN,height:'bad'}).height,null);
+assert.equal(geometry({width:200,height:250},100,80,600).height,330);
+assert.equal(geometry({width:200,height:250},-900,-900,300).height,180);
+assert.equal(geometry({width:200,height:250},900,0,300).fraction,1);
+assert.equal(geometry({width:200,height:250},0,0,0).fraction,1);
+const tiny=geometry({width:200,height:250},-900,0,1800);
+assert.equal(normalize(tiny).fraction,tiny.fraction,'small saved widths must survive a large viewport reload');
+console.log('Widget geometry: bounded drag, invalid storage and minimum sizes passed');
+function element(){return {dataset:{},style:{},events:{},children:[],classList:{add(){},remove(){}},setAttribute(){},addEventListener(k,f){this.events[k]=f;},append(e){this.children.push(e);},setPointerCapture(){},releasePointerCapture(){},getBoundingClientRect(){return {width:200,height:250};}};}
+scope.document={createElement:element};const card=element();card.dataset={widgetId:'clock',width:'small',height:'compact'};card.parentElement={clientWidth:600};let saved;
+scope.window.PcDeckLayout.create({cards:[card],read:()=>({}),save:(k,v)=>saved=JSON.parse(JSON.stringify(v)),editing:()=>true,names:{clock:'Clock'}});
+const grip=card.children[0],event=(x,y)=>({pointerId:1,button:0,clientX:x,clientY:y,preventDefault(){},stopPropagation(){}});
+grip.events.pointerdown(event(0,0));grip.events.pointermove(event(100,80));assert.equal(card.style.height,'330px');
+grip.events.pointercancel(event(100,80));assert.equal(card.style.height,'');assert.equal(card.style.flexBasis,'');assert.equal(saved,undefined);
+grip.events.pointerdown(event(0,0));grip.events.pointermove(event(80,50));grip.events.pointerup(event(80,50));assert.equal(saved.clock.height,300);
+grip.events.keydown({key:'ArrowDown',preventDefault(){}});assert.equal(saved.clock.height,262);
+console.log('Widget pointer lifecycle: live resize, cancel rollback, persistence and keyboard passed');

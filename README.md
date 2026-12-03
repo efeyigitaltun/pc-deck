@@ -167,6 +167,13 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ### Deck ikonları, sıralama ve profil yedekleme
 
+#### v39: Doğrudan boyutlandırma, cihaz pilleri ve Android bildirimleri
+
+- **Düzeni değiştir** modunda kartın sağ altındaki ↘ tutamacını çekerek genişlik ve yüksekliği ayarlayın. Tutamaç odaktayken ok tuşları da çalışır; Shift daha büyük adım atar. İptal hareketi eski ölçüye döner, tutamaca çift tıklama varsayılan ölçüyü geri getirir. Ölçüler cihazda saklanır; küçük kartın içeriği gerektiğinde kaydırılır.
+- Kapak çerçevesi artık görselle tamamen dolar. Oran korunur; yatay veya dikey kapak merkezden kırpılır.
+- **Cihaz pilleri** ayrı bir widget’tır. Mouse, klavye, kulaklık ve gamepad yerel SVG ikonlarıyla gösterilir. Windows’un sağladığı gerçek yüzde veya XInput düşük/orta/dolu seviyesi kullanılır; bilinmeyen pil 0% olarak gösterilmez. Bluetooth bağlantısı doğrulanamıyorsa ayrıca belirtilir. Her dongle ürünü standart pil verisi sunmaz; özel üretici protokolü gerektiren cihazlarda **Pil bilgisi sunulmuyor** yazabilir. Okuma yereldir, 30 saniye önbelleklenir ve PC değişince eski liste temizlenir.
+- Pomodoro APK’de resmi Capacitor **Local Notifications** eklentisini kullanır. **Sistem bildirimine izin ver** Android iznini ister; engellenmişse uygulamanın bildirim ayarları açılır. Süre başlarken yerel uyarı planlanır, duraklatma/sıfırlama/aşama değiştirme iptal eder. **Zamanında uyarı ayarı** Android’in kesin alarm ayarını açar; izin yoksa modern Android uyarıyı geciktirebilir. Android 6–7 için sessizlik ayarını koruyan yerel alarm desteği bulunur. OS zorla durdurma/pil kısıtları teslimatı etkileyebilir; uygulama yeniden açılınca süre kontrol edilir. Yeni yerel izinler ve eklenti için güncel APK gerekir.
+
 #### v38: Kart boyutları, hava fotoğrafları ve bağımsız araçlar
 
 - **Düzeni değiştir** veya **Widget’ları yönet → Kart sırasını ayarla** üzerinden her kartın genişliğini Küçük/Orta/Geniş/Tam satır, yüksekliğini Kısa/Normal/Uzun seçebilirsiniz. İçeriğin gerektirdiği alan korunur; boyutlar ve sıra cihazda kaydedilir. Portre ve yatay Stand aynı seçimleri kullanır.
@@ -216,7 +223,7 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 - Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
 - En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; ikonlar için `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
 - **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
-- Frontend önbellek sürümü `v38`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+- Frontend önbellek sürümü `v39`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
 
 ### USB bağlantısında ekran yönetimi
 

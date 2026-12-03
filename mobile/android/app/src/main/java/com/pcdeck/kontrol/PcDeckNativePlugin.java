@@ -44,6 +44,58 @@ public class PcDeckNativePlugin extends Plugin {
     private static final int MAX_PACKET_SIZE = 1024;
 
     @PluginMethod
+    public void notificationCapabilities(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("sdk", android.os.Build.VERSION.SDK_INT);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void scheduleLegacyPomodoro(PluginCall call) {
+        if (android.os.Build.VERSION.SDK_INT >= 26) { call.reject("Eski Android bildirimi gerekli değil."); return; }
+        Long at = call.getLong("at");
+        if (at == null || at <= System.currentTimeMillis() || at > System.currentTimeMillis() + 121L * 60 * 1000) {
+            call.reject("Bildirim zamanı geçersiz."); return;
+        }
+        try {
+            android.app.AlarmManager alarm = (android.app.AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+            alarm.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at,
+                PomodoroNotificationReceiver.pending(getContext(), call.getString("body", "Süre doldu."), call.getBoolean("muted", false)));
+            call.resolve();
+        } catch (Exception error) { call.reject("Bildirim planlanamadı."); }
+    }
+
+    @PluginMethod
+    public void cancelLegacyPomodoro(PluginCall call) {
+        try {
+            android.app.AlarmManager alarm = (android.app.AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+            alarm.cancel(PomodoroNotificationReceiver.pending(getContext(), "", true));
+            androidx.core.app.NotificationManagerCompat.from(getContext()).cancel(17002);
+            call.resolve();
+        } catch (Exception error) { call.reject("Bildirim iptal edilemedi."); }
+    }
+
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                Intent intent;
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    intent = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                    intent.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+                } else {
+                    intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    intent.setData(Uri.parse("package:" + getContext().getPackageName()));
+                }
+                getActivity().startActivity(intent);
+                call.resolve();
+            } catch (Exception error) {
+                call.reject("Bildirim ayarları açılamadı.");
+            }
+        });
+    }
+
+    @PluginMethod
     public void readClipboard(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             try {

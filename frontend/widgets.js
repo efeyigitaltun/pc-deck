@@ -1,11 +1,11 @@
 /* Device-local dashboard with automatic weather and missing-cover enrichment. */
 (() => {
   'use strict';
-  const defaults = {media:true,weather:true,pomodoro:false,system:false,clock:true,power:true,clipboard:true,smart:true,activity:false,connection:false,brightness:true};
-  const defaultOrder=['clock','media','audio','active','connection','smart','clipboard','weather','pomodoro','system','quick','brightness'];
+  const defaults = {media:true,weather:true,pomodoro:false,system:false,clock:true,power:true,clipboard:true,smart:true,activity:false,connection:false,brightness:true,batteries:true};
+  const defaultOrder=['clock','media','audio','active','connection','smart','clipboard','weather','pomodoro','system','quick','brightness','batteries'];
   function normalizeOrder(value){return [...new Set([...(Array.isArray(value)?value:[]).filter(key=>defaultOrder.includes(key)),...defaultOrder])];}
   function moveWidget(order,id,target,after=false){if(id===target||!order.includes(id)||!order.includes(target))return [...order];const next=order.filter(key=>key!==id);next.splice(next.indexOf(target)+(after?1:0),0,id);return next;}
-  const defaultSizes={clock:['small','compact'],media:['large','normal'],audio:['small','normal'],active:['small','compact'],connection:['small','compact'],smart:['small','compact'],clipboard:['small','compact'],weather:['large','normal'],pomodoro:['large','tall'],system:['medium','normal'],quick:['small','compact'],brightness:['medium','compact']};
+  const defaultSizes={clock:['small','compact'],media:['large','normal'],audio:['small','normal'],active:['small','compact'],connection:['small','compact'],smart:['small','compact'],clipboard:['small','compact'],weather:['large','normal'],pomodoro:['large','tall'],system:['medium','normal'],quick:['small','compact'],brightness:['medium','compact'],batteries:['medium','normal']};
   function normalizeSizes(value){return Object.fromEntries(defaultOrder.map(key=>[key,{width:['small','medium','large','full'].includes(value?.[key]?.width)?value[key].width:defaultSizes[key][0],height:['compact','normal','tall'].includes(value?.[key]?.height)?value[key].height:defaultSizes[key][1]}]));}
   function normalizePrefs(value) {
     return Object.fromEntries(Object.entries(defaults).map(([key,fallback])=>[key,typeof value?.[key]==='boolean'?value[key]:(['power','clipboard','smart','activity','connection'].includes(key)&&typeof value?.quick==='boolean'?value.quick:fallback)]));
@@ -52,28 +52,24 @@
     let weatherBusy=false,cityRevision=0,searchRevision=0,systemBusy=false,lastSystem=0,lastWeatherAttempt=0;
     let media=null,coverRevision=0,coverKey='',coverBusy=false,coverResult=null,coverAt=0;
     let audioContext=null,sceneOnscreen=true;
+    const notifications=window.PcDeckNotifications?.create();
+    const syncNotification=()=>void notifications?.sync(timer.state,options.notifications===true,options.muted===true).catch(()=>{$('#pomodoro-notify-status').textContent='Bildirim planlanamadı; izinleri kontrol et.';});
     let autoCityBusy=false,lastAutoAttempt=0,brightnessBusy=false,brightnessWriting=false,brightnessEditing=false,lastBrightness=0,brightnessRevision=0,brightnessBase='',monitors=[];
     const isCurrent=context=>{const now=deps.context();return context.generation===now.generation && context.baseUrl===now.baseUrl && now.connected;};
     const persistTimer=()=>save('pcdeck.pomodoro.state',timer.state);
     const cards=[...document.querySelectorAll('[data-widget-id]')];
-    const cardNames={clock:'Saat ve tarih',media:'Şu An Çalan',audio:'Ses kontrolü',active:'Aktif uygulama',connection:'Bağlantı',smart:'Akıllı sayfalar',clipboard:'Pano',weather:'Hava durumu',pomodoro:'Pomodoro',system:'CPU / RAM',quick:'PC kısayolları',brightness:'Monitör parlaklığı'};
-    function sizeSelect(key,dimension){
-      const select=document.createElement('select');select.className='widget-size-select';select.dataset.sizeWidget=key;select.dataset.sizeDimension=dimension;select.setAttribute('aria-label',`${cardNames[key]} ${dimension==='width'?'genişlik':'yükseklik'}`);
-      const choices=dimension==='width'?[['small','Küçük'],['medium','Orta'],['large','Geniş'],['full','Tam satır']]:[['compact','Kısa'],['normal','Normal'],['tall','Uzun']];
-      for(const [value,label] of choices){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=sizes[key][dimension];
-      select.addEventListener('change',()=>{sizes[key][dimension]=select.value;save('pcdeck.widget-sizes.v1',sizes);applySizes();});return select;
-    }
+    const cardNames={clock:'Saat ve tarih',media:'Şu An Çalan',audio:'Ses kontrolü',active:'Aktif uygulama',connection:'Bağlantı',smart:'Akıllı sayfalar',clipboard:'Pano',weather:'Hava durumu',pomodoro:'Pomodoro',system:'CPU / RAM',quick:'PC kısayolları',brightness:'Monitör parlaklığı',batteries:'Cihaz pilleri'};
     function applySizes(){
       for(const card of cards){const size=sizes[card.dataset.widgetId];card.dataset.width=size.width;card.dataset.height=size.height;}
-      for(const select of document.querySelectorAll('[data-size-widget]'))select.value=sizes[select.dataset.sizeWidget][select.dataset.sizeDimension];
+
     }
     function applyOrder(){
       const grid=$('#media-dashboard');for(const key of order){const card=cards.find(item=>item.dataset.widgetId===key);if(card)grid.append(card);}
       const list=$('#widget-order-list');list.replaceChildren();
-      order.forEach((key,index)=>{const row=document.createElement('div'),label=document.createElement('span');row.className='widget-order-row';label.textContent=cardNames[key];row.append(label);for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const button=document.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',`${cardNames[key]} ${direction<0?'yukarı':'aşağı'} taşı`);button.disabled=index+direction<0||index+direction>=order.length;button.addEventListener('click',()=>nudge(key,direction));row.append(button);}const sizeRow=document.createElement('div');sizeRow.className='widget-size-row';sizeRow.append(sizeSelect(key,'width'),sizeSelect(key,'height'));row.append(sizeRow);list.append(row);});
+      order.forEach((key,index)=>{const row=document.createElement('div'),label=document.createElement('span');row.className='widget-order-row';label.textContent=cardNames[key];row.append(label);for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const button=document.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',`${cardNames[key]} ${direction<0?'yukarı':'aşağı'} taşı`);button.disabled=index+direction<0||index+direction>=order.length;button.addEventListener('click',()=>nudge(key,direction));row.append(button);}list.append(row);});
     }
     function nudge(key,direction){const index=order.indexOf(key),target=order[index+direction];if(!target)return;order=moveWidget(order,key,target,direction>0);save('pcdeck.widget-order.v1',order);applyOrder();}
-    function setEditing(value){editingLayout=value;$('#panel-media').classList.toggle('is-layout-editing',value);for(const id of ['#widgets-layout-edit','#widgets-stand-edit']){$(id).setAttribute('aria-pressed',String(value));$(id).textContent=value?'✓ Düzeni kaydet':'↕ Düzeni değiştir';}}
+    function setEditing(value){if(!value)layout?.cancel();editingLayout=value;$('#panel-media').classList.toggle('is-layout-editing',value);for(const id of ['#widgets-layout-edit','#widgets-stand-edit']){$(id).setAttribute('aria-pressed',String(value));$(id).textContent=value?'✓ Düzeni kaydet':'↕ Düzeni değiştir';}}
     for(const id of ['#widgets-layout-edit','#widgets-stand-edit'])$(id).addEventListener('click',()=>setEditing(!editingLayout));
     for(const card of cards){
       const toolbar=document.createElement('div');toolbar.className='widget-position-controls';
@@ -82,7 +78,6 @@
       handle.addEventListener('keydown',event=>{if(['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'].includes(event.key)){event.preventDefault();nudge(card.dataset.widgetId,['ArrowUp','ArrowLeft'].includes(event.key)?-1:1);}});
       toolbar.append(handle);
       for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const button=document.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',`${cardNames[card.dataset.widgetId]} ${direction<0?'önceye':'sonraya'} taşı`);button.addEventListener('click',()=>nudge(card.dataset.widgetId,direction));toolbar.append(button);}
-      const sizeRow=document.createElement('div');sizeRow.className='widget-size-row';sizeRow.append(sizeSelect(card.dataset.widgetId,'width'),sizeSelect(card.dataset.widgetId,'height'));toolbar.append(sizeRow);
       card.prepend(toolbar);
     }
     document.addEventListener('pointermove',event=>{
@@ -95,6 +90,8 @@
     });
     function finishDrag(event){if(!drag||event.pointerId!==drag.pointer)return;drag.card.classList.remove('is-widget-dragging');save('pcdeck.widget-order.v1',order);drag=null;}
     document.addEventListener('pointerup',finishDrag);document.addEventListener('pointercancel',finishDrag);
+    applySizes();
+    const layout=window.PcDeckLayout?.create({cards,read,save,editing:()=>editingLayout,names:cardNames});
     function applyPrefs(){
       for(const card of document.querySelectorAll('[data-widget]'))card.hidden=!(card.dataset.widget==='audio'?(prefs.media||prefs.system):prefs[card.dataset.widget]);
       $('#media-dashboard').dataset.custom='true';$('#media-dashboard').dataset.clock=String(prefs.clock);
@@ -206,22 +203,30 @@
     function announceCompletion(){
       persistTimer();paintTimer();
       deps.toast('Süre doldu. Bir sonraki aşamaya hazırsın.','success');
-      if(!options.muted && audioContext){try{[0, .22, .44].forEach((delay,index)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain(),at=audioContext.currentTime+delay;osc.frequency.value=[523.25,659.25,783.99][index];gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.12,at+.02);gain.gain.exponentialRampToValueAtTime(.001,at+.8);osc.connect(gain);gain.connect(audioContext.destination);osc.start(at);osc.stop(at+.9);});}catch{}}
-      if(options.notifications && 'Notification' in window && Notification.permission==='granted'){try{new Notification('Pomodoro · Süre doldu',{body:timer.state.phase==='focus'?'Mola zamanı.':'Odaklanmaya hazırsın.',tag:'pcdeck-pomodoro'});}catch{}}
-      if(!options.muted)navigator.vibrate?.([200,100,200]);
+      if(!options.muted && !notifications?.scheduled && audioContext){try{[0, .22, .44].forEach((delay,index)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain(),at=audioContext.currentTime+delay;osc.frequency.value=[523.25,659.25,783.99][index];gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.12,at+.02);gain.gain.exponentialRampToValueAtTime(.001,at+.8);osc.connect(gain);gain.connect(audioContext.destination);osc.start(at);osc.stop(at+.9);});}catch{}}
+      if(options.notifications)void notifications?.announce(timer.state.phase==='focus'?'Mola zamanı.':'Odaklanmaya hazırsın.').catch(()=>{});
+      if(!options.muted && !notifications?.scheduled)navigator.vibrate?.([200,100,200]);
     }
-    $('#pomodoro-start').addEventListener('click',()=>{unlockAudio();if(timer.state.running){if(timer.pause(Date.now()))announceCompletion();}else timer.start(Date.now());persistTimer();paintTimer();});
-    $('#pomodoro-reset').addEventListener('click',()=>{timer.reset();persistTimer();paintTimer();});
-    const next=()=>{timer.next();persistTimer();paintTimer();};
+    $('#pomodoro-start').addEventListener('click',()=>{unlockAudio();if(timer.state.running){if(timer.pause(Date.now()))announceCompletion();}else timer.start(Date.now());persistTimer();paintTimer();syncNotification();});
+    $('#pomodoro-reset').addEventListener('click',()=>{timer.reset();persistTimer();paintTimer();syncNotification();});
+    const next=()=>{timer.next();persistTimer();paintTimer();syncNotification();};
     $('#pomodoro-next').addEventListener('click',next);$('#pomodoro-complete-next').addEventListener('click',next);
     for(const key of ['focus','short','long','cycles'])$('#pomodoro-'+key).value=timer.config[key];
-    $('#pomodoro-settings').addEventListener('submit',event=>{event.preventDefault();const config=Object.fromEntries(['focus','short','long','cycles'].map(key=>[key,$('#pomodoro-'+key).value]));timer=createTimer(config);save('pcdeck.pomodoro.config',timer.config);persistTimer();paintTimer();});
+    $('#pomodoro-settings').addEventListener('submit',event=>{event.preventDefault();const config=Object.fromEntries(['focus','short','long','cycles'].map(key=>[key,$('#pomodoro-'+key).value]));timer=createTimer(config);save('pcdeck.pomodoro.config',timer.config);persistTimer();paintTimer();syncNotification();});
     $('#pomodoro-mute').checked=options.muted===true;
-    $('#pomodoro-mute').addEventListener('change',()=>{options.muted=$('#pomodoro-mute').checked;save('pcdeck.widget-options.v1',options);});
+    $('#pomodoro-mute').addEventListener('change',()=>{options.muted=$('#pomodoro-mute').checked;save('pcdeck.widget-options.v1',options);syncNotification();});
+    async function paintNotificationPermission(){
+      if(!notifications)return;
+      try{const permission=await notifications.permission();if(options.notificationsRequested||options.notifications){options.notifications=permission==='granted';save('pcdeck.widget-options.v1',options);}$('#pomodoro-notify').textContent=permission==='granted'?'Bildirim izni açık':permission==='denied'?'Bildirim ayarlarını aç':'Sistem bildirimine izin ver';$('#pomodoro-notify-status').textContent=permission==='unsupported'?'Bu tarayıcı bildirim desteklemiyor. APK veya HTTPS kullan.':permission==='denied'?'Bildirim engellenmiş. Uygulamanın bildirim ayarından izin ver.':options.notifications?'Süre bitişinde bildirim gönderilecek.':'Bildirim için izin düğmesine dokun.';syncNotification();}catch{$('#pomodoro-notify-status').textContent='Bildirim izni kontrol edilemedi.';}
+    }
     $('#pomodoro-notify').addEventListener('click',async()=>{
-      if(!('Notification' in window)){deps.toast('Bu ortamda sistem bildirimi desteklenmiyor. Uygulama içi uyarı kullanılacak.','info');return;}
-      try{options.notifications=(await Notification.requestPermission())==='granted';save('pcdeck.widget-options.v1',options);$('#pomodoro-notify').textContent=options.notifications?'Bildirim açık':'Bildirim izni verilmedi';}catch{deps.toast('Bildirim izni alınamadı.','warning');}
+      if(!notifications)return;
+      options.notificationsRequested=true;
+      try{const permission=await notifications.enable();options.notifications=permission==='granted';save('pcdeck.widget-options.v1',options);await paintNotificationPermission();}catch{deps.toast('Bildirim izni alınamadı.','warning');}
     });
+    $('#pomodoro-exact').hidden=!notifications?.native;
+    $('#pomodoro-exact').addEventListener('click',()=>void window.PcDeckBridge?.notifications?.exact().catch(()=>deps.toast('Zamanlama ayarı açılamadı.','warning')));
+    void paintNotificationPermission();
     function applyScene(){
       const scene=['fireplace','campfire','forest'].includes(options.scene)?options.scene:'forest';$('#pomodoro-scene').value=scene;$('#pomodoro-card').dataset.scene=scene;
       let url='';try{const parsed=new URL(options.sceneUrl||'');if(parsed.protocol==='https:')url=parsed.href;}catch{}
@@ -284,9 +289,12 @@
       }
       $('#system-memory').textContent=data?.available?`${data.ram_used_gb} / ${data.ram_total_gb} GB RAM`:(message||data?.message||'PC bağlantısı bekleniyor');
     }
+    const batteries=window.PcDeckBatteries?.create({context:deps.context,request:deps.request,enabled:()=>prefs.batteries,list:$('#battery-devices'),status:$('#battery-status')});
+    $('#battery-refresh').addEventListener('click',()=>void batteries?.refresh(true));
     async function refresh(){
-      if(timer.tick(Date.now()))announceCompletion();paintTimer();
+      if(timer.tick(Date.now()))announceCompletion();paintTimer();syncNotification();
       const context=deps.context();
+      void batteries?.refresh();
       updateVideo();
       weatherEffects?.update(weather?.current?weatherPresentation(weather.current.weather_code,weather.current.is_day!==0).kind:'cloud',prefs.weather && context.visibleMedia && weatherOnscreen);
       if(!context.connected || (brightnessBase && brightnessBase!==context.baseUrl)){brightnessRevision++;monitors=[];brightnessBase='';lastBrightness=0;$('#brightness-level').disabled=true;$('#brightness-value').textContent='—';}
@@ -299,9 +307,9 @@
       if(!context.connected)renderSystem(null,'PC bağlantısı yok');
     }
     if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{weatherOnscreen=entries[0]?.isIntersecting===true;weatherEffects?.update(weather?.current?weatherPresentation(weather.current.weather_code,weather.current.is_day!==0).kind:'cloud',prefs.weather&&deps.context().visibleMedia&&weatherOnscreen);});observer.observe($('#weather-card'));}
-    applyOrder();applySizes();applyPrefs();applyScene();$('#weather-city-settings').open=false;paintWeather();paintTimer();
+    applyOrder();applySizes();layout?.apply();applyPrefs();applyScene();$('#weather-city-settings').open=false;paintWeather();paintTimer();
     window.setInterval(()=>void refresh(),1000);
-    document.addEventListener('visibilitychange',()=>void refresh());
+    document.addEventListener('visibilitychange',()=>{notifications?.invalidate();void paintNotificationPermission();void refresh();});
     return {media:updateMedia,refresh};
   }
   window.PcDeckWidgets={normalizePrefs,normalizeSizes,normalizeOrder,moveWidget,createTimer,weatherPresentation,create};

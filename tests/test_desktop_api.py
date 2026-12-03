@@ -16,10 +16,15 @@ from tests.test_usb_screen_http import loopback_request
 
 class DesktopApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_widget_endpoints_require_auth_and_never_cache_responses(self):
-        endpoints = ('/api/widgets/system', '/api/widgets/cities?name=Van', '/api/widgets/weather?latitude=38&longitude=43', '/api/media/artwork?title=Song&artist=Artist', '/api/widgets/brightness', '/api/widgets/auto-city')
+        endpoints = ('/api/widgets/system', '/api/widgets/cities?name=Van', '/api/widgets/weather?latitude=38&longitude=43', '/api/media/artwork?title=Song&artist=Artist', '/api/widgets/brightness', '/api/widgets/auto-city', '/api/widgets/batteries')
         for path in endpoints:
             code, _, _ = await loopback_request('GET', path)
             self.assertEqual(code, 401, path)
+        with patch.object(main.battery_service, 'state', return_value={'available':True,'devices':[]}):
+            code, headers, body = await loopback_request('GET', '/api/widgets/batteries', self.token)
+            self.assertEqual(code, 200)
+            self.assertEqual(headers[b'cache-control'], b'no-store')
+            self.assertEqual(json.loads(body)['devices'], [])
         with patch.object(main.widget_services, 'weather', return_value={'current': {'temperature_2m': 10}}):
             code, headers, body = await loopback_request('GET', endpoints[2], self.token)
             self.assertEqual(code, 200)

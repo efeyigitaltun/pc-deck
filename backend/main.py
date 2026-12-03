@@ -37,6 +37,7 @@ from .desktop_services import (
     validate_audio,
     validate_clipboard,
 )
+from .device_batteries import BatteryService
 from .device_registry import ActiveDeviceRegistry
 from .discovery import DiscoveryService, get_tailscale_ip
 from .display_brightness import BrightnessService
@@ -597,6 +598,17 @@ def private_response(payload) -> JSONResponse:
 
 widget_services = WidgetServices()
 brightness_service = BrightnessService()
+battery_service = BatteryService()
+
+
+@app.get('/api/widgets/batteries')
+async def widget_batteries(authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    try:
+        payload = await asyncio.wait_for(asyncio.to_thread(battery_service.state), timeout=2.4)
+    except TimeoutError:
+        payload = {'available':True, 'loading':True, 'devices':[], 'message':'Windows cihaz bilgileri okunuyor…'}
+    return private_response(payload)
 
 
 class BrightnessRequest(BaseModel):

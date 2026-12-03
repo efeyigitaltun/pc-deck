@@ -9,6 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DesktopFrontendTests(unittest.TestCase):
+    def test_resize_and_native_notification_behavior(self):
+        node=shutil.which('node')
+        if not node:
+            self.skipTest('Node.js required')
+        for name in ('test_widget_layout.js','test_pomodoro_notifications.js','test_device_batteries.js','test_notification_bridge.js'):
+            result=subprocess.run([node,str(ROOT/'tests'/name)],cwd=ROOT,capture_output=True,text=True,timeout=15,check=False)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
     def test_weather_precipitation_lifecycle(self):
         node=shutil.which('node')
         if not node:
@@ -24,7 +32,7 @@ class DesktopFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         html = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')
         sw = (ROOT / 'frontend/sw.js').read_text(encoding='utf-8')
-        for name in ('widgets.js?v=38', 'widgets.css?v=38'):
+        for name in ('widgets.js?v=39', 'widgets.css?v=39'):
             self.assertIn(name, html)
             self.assertIn(name, sw)
         for scene in ('forest', 'fireplace', 'campfire'):
@@ -38,12 +46,12 @@ class DesktopFrontendTests(unittest.TestCase):
             self.assertIn(f'data-widget-setting="{widget}"', html)
         self.assertNotIn('id="auto-city-toggle"',html)
         self.assertNotIn('id="online-cover-toggle"',html)
-        self.assertIn('/weather-effects.js?v=38',html)
+        self.assertIn('/weather-effects.js?v=39',html)
         for condition in ('sun','cloud','rain','snow','storm','night','fog'):
             self.assertTrue((ROOT/f'frontend/assets/weather/{condition}.jpg').is_file())
             self.assertIn(f'/assets/weather/{condition}.jpg',sw)
         css = (ROOT/'frontend/widgets.css').read_text(encoding='utf-8')
-        self.assertIn('object-fit:contain',css)
+        self.assertIn('#panel-media .media-artwork img { display:block; width:100%; height:100%; object-fit:cover;',css)
         for name in ('widgets-layout-edit','widget-order-list','brightness-level','brightness-monitor','pomodoro-video'):
             self.assertIn(f'id="{name}"',html)
         manifest = (ROOT / 'mobile/android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
@@ -78,9 +86,9 @@ class DesktopFrontendTests(unittest.TestCase):
         sw = (ROOT / "frontend/sw.js").read_text(encoding="utf-8")
         bridge = (ROOT / "mobile/src/capacitor-bridge.js").read_text(encoding="utf-8")
         native = (ROOT / "mobile/android/app/src/main/java/com/pcdeck/kontrol/PcDeckNativePlugin.java").read_text(encoding="utf-8")
-        self.assertIn('/desktop-tools.js?v=38', html)
-        self.assertIn('/desktop-tools.js?v=38', sw)
-        self.assertLess(html.index('/desktop-tools.js?v=38'), html.index('/app.js?v=38'))
+        self.assertIn('/desktop-tools.js?v=39', html)
+        self.assertIn('/desktop-tools.js?v=39', sw)
+        self.assertLess(html.index('/desktop-tools.js?v=39'), html.index('/app.js?v=39'))
         self.assertIn("PcDeckNative.readClipboard()", bridge)
         self.assertIn("PcDeckNative.writeClipboard(options)", bridge)
         self.assertIn("getPrimaryClip()", native)

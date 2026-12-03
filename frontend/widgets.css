@@ -116,7 +116,7 @@
 .media-track-copy { gap: 9px; }
 #panel-media .media-artwork { --cover-size: clamp(104px,19vw,152px); width:var(--cover-size); height:var(--cover-size); flex:0 0 var(--cover-size); aspect-ratio:1; max-height:none; min-height:0; border-radius:18px; background:#171726; border:1px solid #fff2; }
 #panel-media .media-artwork::before { position:absolute; inset:0; content:''; background-image:var(--media-cover,none); background-position:center; background-size:cover; filter:blur(16px) brightness(.55); transform:scale(1.15); }
-#panel-media .media-artwork img { display:block; width:100%; height:100%; object-fit:contain; object-position:center; padding:0; border-radius:inherit; z-index:1; }
+#panel-media .media-artwork img { display:block; width:100%; height:100%; object-fit:cover; object-position:center; padding:0; border-radius:inherit; z-index:1; }
 #panel-media .media-artwork img[hidden] { display:none; }
 #panel-media .media-artwork svg { z-index:1; }
 #panel-media.is-fullscreen .media-artwork { --cover-size:clamp(112px,24vw,280px); }
@@ -266,4 +266,34 @@
  #panel-media [data-width="small"] .desktop-media-controls #desktop-play { grid-column:1/-1;grid-row:1; }
  #panel-media [data-width="small"] .weather-current { flex-direction:column;align-items:flex-start; }
  #panel-media [data-width="small"] .system-metrics { grid-template-columns:1fr; }
+}
+/* Direct resizing supersedes the named geometry controls. */
+#panel-media #media-dashboard { display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start; }
+#panel-media #media-dashboard > [data-widget-id] { position:relative;flex:0 0 100%;overflow:hidden; }
+#panel-media #media-dashboard > [data-width="small"] { flex-basis:calc(50% - 7px); }
+.widget-resize-handle { display:none!important; }
+.is-layout-editing .widget-resize-handle { display:grid!important;place-items:center;position:sticky;bottom:0;align-self:flex-end;margin-top:auto;flex:0 0 44px;min-width:44px;min-height:44px;border:1px solid #b8a5e880;border-radius:12px;background:#243448ee;color:#dfd4ff;font-size:24px;cursor:nwse-resize;touch-action:none;z-index:6; }
+.is-widget-resizing { outline:2px solid #c1a6f5;user-select:none; }
+.battery-card { background:radial-gradient(ellipse at 100% 0,#68cbbd20,transparent 65%),linear-gradient(145deg,#1a2b36,#172131); }
+.battery-device { display:flex;align-items:center;gap:14px;padding:15px 0;border-bottom:1px solid #d6e8f019;color:#9ce2cb; }
+.battery-device:last-child { border-bottom:0; }
+.battery-device-icon { flex:0 0 44px;display:grid;place-items:center;width:44px;height:52px;border-radius:14px;background:#8bdec410; }
+.battery-device-icon svg { width:34px;height:34px; }
+.battery-device-copy { display:flex;flex-direction:column;gap:6px;min-width:0;flex:1; }
+.battery-device strong { color:#e1ebef;font-size:14px;overflow-wrap:anywhere; }
+.battery-device small { color:#a1b0c0;font-size:9px;line-height:1.5; }
+.battery-device span { font-size:13px; }
+.battery-device progress { width:100%;height:5px;accent-color:#9ce2cb; }
+.battery-device[data-low="true"] { color:#f1ad88; }
+.battery-device[data-low="true"] progress { accent-color:#f1ad88; }
+#battery-status { color:#a8b9c7;font-size:10px;line-height:1.6; }
+#panel-media [data-width="small"] .battery-device { flex-direction:column;align-items:flex-start;gap:8px; }
+#panel-media #media-dashboard > [data-resized="true"] { overflow:auto;overscroll-behavior:contain; }
+#panel-media [data-resized="true"] .media-cover-backdrop { transform:none; }
+.battery-card .widget-title-row { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px; }
+#battery-refresh { display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border:1px solid #b7dfd52a;border-radius:13px;background:#8bdec410;color:#b1e7d9;font:inherit;font-size:22px;cursor:pointer; }
+@media (min-width:760px),(min-width:640px) and (orientation:landscape) {
+ #panel-media #media-dashboard > [data-width="small"] { flex-basis:calc(33.333% - 9.334px); }
+ #panel-media #media-dashboard > [data-width="medium"] { flex-basis:calc(50% - 7px); }
+ #panel-media #media-dashboard > [data-width="large"] { flex-basis:calc(66.667% - 4.667px); }
 }

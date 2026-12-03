@@ -46,7 +46,6 @@ async function weatherUiRegression() {
     return {current:{temperature_2m:12,weather_code:61,is_day:1},updated_at:now/1000};
   }});
   const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();};
-  const widthChoice=node('#widget-order-list').children[0].children[3].children[0];widthChoice.value='full';await widthChoice.emit('change');assert.equal(JSON.parse(saved.get('pcdeck.widget-sizes.v1')).clock.width,'full');
   await ui.refresh();await flush();assert.equal(node('#system-cpu').textContent,'27%');assert.equal(node('#system-ram-gauge').style['--level'],'44');assert.equal(requests.some(path=>path==='/api/widgets/auto-city'),true,'requested city lookup is automatic');
   ui.media({title:'Song',artist:'Artist',available:true,artwork:''});await flush();
   assert.equal(requests.some(path=>path.startsWith('/api/media/artwork?')),true,'missing covers are looked up automatically');

@@ -1,12 +1,15 @@
-const CACHE_NAME = "pc-kontrol-shell-v38";
+const CACHE_NAME = "pc-kontrol-shell-v39";
 const APP_SHELL = [
   "/",
-  "/style.css?v=38",
-  "/widgets.css?v=38",
-  "/app.js?v=38",
-  "/desktop-tools.js?v=38",
-  "/widgets.js?v=38",
-  "/weather-effects.js?v=38",
+  "/style.css?v=39",
+  "/widgets.css?v=39",
+  "/app.js?v=39",
+  "/desktop-tools.js?v=39",
+  "/widgets.js?v=39",
+  "/widget-layout.js?v=39",
+  "/device-batteries.js?v=39",
+  "/pomodoro-notifications.js?v=39",
+  "/weather-effects.js?v=39",
   "/assets/weather/sun.jpg",
   "/assets/weather/cloud.jpg",
   "/assets/weather/rain.jpg",

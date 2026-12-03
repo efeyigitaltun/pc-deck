@@ -5,3 +5,9 @@ Pillow>=10.4,<13.0
 simplejpeg>=1.8,<2.0
 pystray>=0.19.5,<1.0
 pyinstaller>=6.10,<7.0
+pycaw>=20240210,<20280000; sys_platform == "win32"
+winrt-Windows.Media.Control>=3.2,<4; sys_platform == "win32"
+winrt-Windows.Media>=3.2,<4; sys_platform == "win32"
+winrt-Windows.Foundation>=3.2,<4; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=3.2,<4; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3.2,<4; sys_platform == "win32"

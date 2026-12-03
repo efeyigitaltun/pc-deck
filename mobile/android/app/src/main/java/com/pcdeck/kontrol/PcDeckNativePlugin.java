@@ -2,6 +2,8 @@ package com.pcdeck.kontrol;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.net.Uri;
@@ -40,6 +42,46 @@ import java.util.Map;
 public class PcDeckNativePlugin extends Plugin {
     private static final int DISCOVERY_PORT = 45890;
     private static final int MAX_PACKET_SIZE = 1024;
+
+    @PluginMethod
+    public void readClipboard(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
+                CharSequence value = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).getText() : null;
+                String text = value == null ? "" : value.toString();
+                if (text.codePointCount(0, text.length()) > 32768 || text.indexOf('\0') >= 0) {
+                    call.reject("Pano metni en fazla 32768 karakter olmalı.");
+                    return;
+                }
+                JSObject response = new JSObject();
+                response.put("text", text);
+                call.resolve(response);
+            } catch (Exception error) {
+                call.reject("Cihaz panosu okunamadı.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void writeClipboard(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null || text.codePointCount(0, text.length()) > 32768 || text.indexOf('\0') >= 0) {
+            call.reject("Pano metni en fazla 32768 karakter olmalı.");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard == null) { call.reject("Cihaz panosu kullanılamıyor."); return; }
+                clipboard.setPrimaryClip(ClipData.newPlainText("PC Kontrol", text));
+                call.resolve();
+            } catch (Exception error) {
+                call.reject("Cihaz panosuna yazılamadı.");
+            }
+        });
+    }
 
     @PluginMethod
     public void saveDeckProfile(PluginCall call) {

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 project_root = Path(SPECPATH).resolve()
 frontend_root = project_root / "frontend"
@@ -17,13 +17,21 @@ frontend_datas = [
 hiddenimports = []
 for package in ("uvicorn", "fastapi", "websockets", "mss", "simplejpeg", "pystray"):
     hiddenimports += collect_submodules(package)
+for package in ("pycaw", "comtypes", "winrt"):
+    hiddenimports += collect_submodules(package)
+desktop_binaries = collect_dynamic_libs("winrt")
+desktop_datas = collect_data_files("winrt", includes=["**/*.pywinrt"])
+hiddenimports += [
+    "winrt.windows.foundation", "winrt.windows.foundation.collections",
+    "winrt.windows.media", "winrt.windows.media.control", "winrt.windows.storage.streams",
+]
 hiddenimports += ["PIL.Image", "PIL.ImageDraw", "uvicorn.logging"]
 
 analysis = Analysis(
     [str(project_root / "backend" / "tray_app.py")],
     pathex=[str(project_root)],
-    binaries=[],
-    datas=frontend_datas,
+    binaries=desktop_binaries,
+    datas=frontend_datas + desktop_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

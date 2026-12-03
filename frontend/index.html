@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=29">
+    <link rel="stylesheet" href="/style.css?v=31">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -134,6 +134,12 @@
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
               <span>Yatay Tam Ekran</span>
             </button>
+            <section class="desktop-tools" aria-label="PC medya ve hızlı araçlar">
+              <div class="desktop-now-playing"><strong id="desktop-media-title" aria-live="polite">Medya bilgisi bekleniyor</strong><span id="desktop-media-artist">Windows medya oturumu</span></div>
+              <div class="desktop-media-controls" role="group" aria-label="PC medya kontrolleri"><button type="button" data-desktop-media="previous" aria-label="Önceki parça">⏮</button><button id="desktop-play" type="button" data-desktop-media="play_pause">Oynat</button><button type="button" data-desktop-media="next" aria-label="Sonraki parça">⏭</button></div>
+              <div class="desktop-audio"><button id="desktop-mute" type="button" aria-pressed="false" disabled>Sessize al</button><label for="desktop-volume" class="sr-only">PC ses seviyesi</label><input id="desktop-volume" type="range" min="0" max="100" step="1" value="0" disabled><output id="desktop-volume-value" for="desktop-volume">—</output><span id="desktop-audio-status" role="status">Ses bağlantısı bekleniyor</span></div>
+              <div class="desktop-quick-actions"><button id="smart-profile-open" class="secondary-button" type="button">Akıllı sayfalar</button><span id="smart-profile-state">Otomatik sayfa kapalı</span><button id="clipboard-open" class="secondary-button" type="button">Pano paylaş</button></div>
+            </section>
             <div class="deck-page-toolbar">
               <div id="deck-pages" class="deck-pages" role="group" aria-label="Deck sayfaları"></div>
               <button id="deck-page-add" class="page-tool" type="button" aria-label="Yeni Deck sayfası ekle">+ Sayfa</button>
@@ -287,6 +293,25 @@
         </section>
       </dialog>
 
+      <dialog id="clipboard-dialog" class="editor-dialog" aria-labelledby="clipboard-heading">
+        <div class="sheet-header"><h2 id="clipboard-heading">PC ↔ Cihaz panosu</h2><button id="clipboard-close" class="icon-button" type="button" aria-label="Pano paylaşımını kapat">×</button></div>
+        <p class="input-hint">Yalnız düğmeye bastığınızda aktarılır. Önizleme kapanınca silinir; panonuz arka planda izlenmez.</p>
+        <label for="clipboard-text">Metin veya bağlantı · en fazla 32768 karakter</label><textarea id="clipboard-text" rows="7" maxlength="65536" autocomplete="off" spellcheck="false" placeholder="Metni elle de yapıştırabilirsiniz"></textarea>
+        <div class="clipboard-actions"><button class="secondary-button" type="button" data-clipboard-operation="read-device">Cihaz panosundan al</button><button class="secondary-button" type="button" data-clipboard-operation="read-pc">PC panosundan al</button><button class="primary-button" type="button" data-clipboard-operation="write-pc">PC panosuna gönder</button><button class="primary-button" type="button" data-clipboard-operation="write-device">Cihaz panosuna kopyala</button><button id="clipboard-clear" class="secondary-button" type="button">Önizlemeyi temizle</button></div>
+        <p id="clipboard-message" class="input-hint" role="status" aria-live="polite"></p>
+      </dialog>
+
+      <dialog id="smart-profile-dialog" class="editor-dialog" aria-labelledby="smart-profile-heading">
+        <div class="sheet-header"><h2 id="smart-profile-heading">Akıllı sayfalar</h2><button id="smart-profile-close" class="icon-button" type="button" aria-label="Akıllı sayfa ayarlarını kapat">×</button></div>
+        <p class="input-hint">PC'de aktif uygulama değişince eşleşen Deck sayfası açılır. Düzenleme sırasında bekler; elle seçiminiz bir sonraki uygulama değişimine kadar korunur.</p>
+        <label class="smart-enabled"><input id="smart-profile-enabled" type="checkbox"> Otomatik sayfa geçişini etkinleştir</label>
+        <p class="input-hint">Aktif PC uygulaması: <strong id="smart-current-app">Bekleniyor</strong></p>
+        <div class="smart-profile-fields"><label for="smart-profile-exe">Uygulama dosya adı (.exe)</label><input id="smart-profile-exe" maxlength="128" autocomplete="off" placeholder="Code.exe, obs64.exe, ..."><button id="smart-use-current" class="secondary-button" type="button">Aktif uygulamayı kullan</button><label for="smart-profile-page">Açılacak Deck sayfası</label><select id="smart-profile-page"></select><button id="smart-profile-add" class="secondary-button" type="button">Eşleştirmeyi ekle / güncelle</button></div>
+        <ul id="smart-profile-rules" class="smart-profile-rules"></ul>
+        <p id="smart-profile-message" class="input-hint" role="status" aria-live="polite"></p>
+        <button id="smart-profile-save" class="primary-button" type="button">Ayarları kaydet</button>
+      </dialog>
+
       <dialog id="deck-page-editor" class="editor-dialog" aria-labelledby="deck-page-heading">
         <div class="sheet-header"><h2 id="deck-page-heading">Yeni sayfa</h2><button id="deck-page-close" type="button" class="icon-button" aria-label="Sayfa düzenleyicisini kapat">×</button></div>
         <form id="deck-page-form" class="editor-form"><label for="deck-page-name">Sayfa adı</label><input id="deck-page-name" maxlength="24" placeholder="Örn. Genel, Yayın / Medya, Kodlama" required><p id="deck-page-message" role="status" aria-live="polite"></p><button type="submit" class="primary-button">Sayfayı kaydet</button></form>
@@ -381,6 +406,7 @@
       </nav>
     </div>
 
-    <script src="/app.js?v=29" defer></script>
+    <script src="/desktop-tools.js?v=31" defer></script>
+    <script src="/app.js?v=31" defer></script>
   </body>
 </html>

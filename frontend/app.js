@@ -468,6 +468,7 @@ function setConnectionAttemptPending(pending) {
 
 function cancelProfileNetworkWork() {
   state.profileGeneration += 1;
+  desktopTools.reset();
   cancelDeckDrag();
   deckIconContext = null;
   closeDialog(deckIconEditor);
@@ -2109,6 +2110,7 @@ function connectSocket() {
     setConnectionStatus("connected");
     sendPing(socket);
     state.heartbeatTimer = window.setInterval(() => sendPing(socket), 3000);
+    desktopTools.start();
     window.clearTimeout(state.stableTimer);
     state.stableTimer = window.setTimeout(() => { state.reconnectAttempts = 0; }, 10_000);
   });
@@ -2411,10 +2413,11 @@ function applyDeckPages(config) {
   state.deckButtons = page.buttons;
 }
 
-function selectDeckPage(pageId) {
+function selectDeckPage(pageId, automatic = false) {
   if (state.deckSaving || !state.deckLoaded) return;
   const page = state.deckPages.find((item) => item.id === pageId);
   if (!page) return;
+  if (!automatic) desktopTools.manualPageSelected();
   cancelDeckDrag();
   closeDialog(deckIconEditor);
   closeDialog(appEditor);
@@ -4146,6 +4149,31 @@ function activateTab(selectedTab) {
   }
 }
 
+const desktopTools = window.PcDeckDesktopTools.create({
+  context: () => ({
+    generation: state.profileGeneration, baseUrl: state.pcBaseUrl,
+    connected: Boolean(state.appActive && state.socket?.readyState === WebSocket.OPEN),
+    visibleDeck: document.visibilityState === "visible" && !deckPanel.hidden,
+    pages: state.deckPages, activePage: state.activeDeckPage,
+    busy: !state.deckLoaded || state.deckEditing || state.deckSaving || Boolean(deckDrag) || Boolean(document.querySelector("dialog[open]")),
+  }),
+  request: async (path, options, context) => {
+    const response = await fetchWithTimeout(apiUrl(path, context.baseUrl), {
+      method: options.method || "GET", cache: "no-store",
+      headers: { Authorization: `Bearer ${getDeviceToken(context.baseUrl) || ""}`, ...(options.body ? { "Content-Type": "application/json" } : {}) },
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    });
+    if (response.status === 401 && context.generation === state.profileGeneration && context.baseUrl === state.pcBaseUrl) {
+      removeDeviceToken(context.baseUrl);
+      showPairing("Cihaz yetkisi geçersiz. Yeniden eşleştirin.");
+    }
+    if (!response.ok) throw new Error(await readError(response, "PC aracı kullanılamıyor."));
+    return response.json();
+  },
+  selectPage: (pageId) => selectDeckPage(pageId, true),
+  command: sendControlCommand, toast: showToast, openDialog, closeDialog,
+});
+
 async function initialize() {
   state.nativeMode = isNativeApp();
   state.connectionMode = readLastConnectionMode();
@@ -4156,7 +4184,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=29").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=31").catch(() => {});
   }
 
   const mode = state.connectionMode;

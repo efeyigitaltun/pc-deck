@@ -89,10 +89,10 @@ button:disabled { opacity: .54; cursor: wait; }
 .latency { display: flex; align-items: center; gap: 4px; color: #8f96a2; font-variant-numeric: tabular-nums; }
 .latency svg { width: 16px; height: 16px; }
 
-.main-content { display: flex; width: 100%; max-width: 920px; min-height: 0; flex: 1 1 auto; flex-direction: column; margin: 0 auto; padding: 16px 16px calc(96px + var(--safe-bottom)); }
+.main-content { display: flex; width: 100%; max-width: 920px; min-height: 0; flex: 1 1 auto; flex-direction: column; margin: 0 auto; padding: 16px 16px calc(96px + var(--safe-bottom)); overflow-x: hidden; overflow-y: auto; scroll-padding-bottom: calc(var(--nav-height) + 16px + var(--safe-bottom)); }
 .app-shell.has-active-timer .main-content { padding-bottom: calc(96px + var(--safe-bottom) + var(--timer-pill-clearance)); }
 .tab-panel { width: 100%; }
-.deck-panel { min-width: 0; min-height: 0; }
+.deck-panel { min-width: 0; min-height: 0; flex: 0 0 auto; }
 .deck-case {
   position: relative;
   display: flex;
@@ -837,3 +837,31 @@ input[type="file"]::file-selector-button { min-height: 44px; margin-right: 10px;
   .deck-tools { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; }
   .deck-tools .deck-status { grid-column: 1 / -1; max-width: none; min-height: 12px; font-size: 9px; }
 }
+
+/* Desktop tools stay in the normal scroll flow, above the Deck pages. */
+.desktop-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin-bottom: 16px; padding: 13px; border: 1px solid #405675; border-radius: 16px; background: #101c2d; }
+.desktop-now-playing { display: grid; align-content: center; gap: 4px; min-width: 0; }
+.desktop-now-playing strong, .desktop-now-playing span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-now-playing strong { font-size: 13px; }
+.desktop-now-playing span, #desktop-audio-status, #smart-profile-state { color: var(--muted); font-size: 11px; }
+.desktop-media-controls { display: flex; align-items: center; gap: 5px; }
+.desktop-media-controls button, #desktop-mute { min-width: 44px; min-height: 44px; padding: 8px; border: 1px solid #466087; border-radius: 11px; color: #e8f0ff; background: #263c5b; cursor: pointer; font-size: 11px; }
+.desktop-audio { display: grid; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) 38px; gap: 8px; align-items: center; }
+.desktop-audio input { width: 100%; min-width: 0; height: 44px; accent-color: #9bb5ff; }
+#desktop-volume-value { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+#desktop-audio-status { grid-column: 1 / -1; }
+.desktop-quick-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; align-items: center; gap: 8px; }
+.desktop-quick-actions .secondary-button { font-size: 11px; }
+#smart-profile-state { flex: 1 1 110px; }
+.clipboard-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 12px; }
+.clipboard-actions button { font-size: 12px; }
+#clipboard-text { display: block; width: 100%; margin-top: 10px; padding: 12px; resize: vertical; min-height: 130px; max-height: 40dvh; border: 1px solid #425b7c; border-radius: 12px; color: var(--text); background: #0d1726; font: inherit; font-size: 14px; }
+.smart-profile-fields { display: grid; gap: 9px; margin-top: 14px; }
+.smart-profile-fields input, .smart-profile-fields select { width: 100%; min-height: 44px; padding: 10px; border: 1px solid #425b7c; border-radius: 11px; color: var(--text); background: #0d1726; font: inherit; }
+.smart-enabled { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.smart-enabled input { width: 22px; height: 22px; accent-color: #9bb5ff; }
+.smart-profile-rules { padding: 0; list-style: none; }
+.smart-profile-rules li { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 10px; }
+.smart-profile-rules li span { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+#panel-deck:fullscreen .desktop-tools, #panel-deck.is-fullscreen .desktop-tools { display: none; }
+@media (max-width: 370px) { .desktop-tools { grid-template-columns: minmax(0, 1fr); } .desktop-media-controls { justify-content: center; } }

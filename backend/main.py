@@ -30,6 +30,13 @@ from pydantic import BaseModel
 
 from .auth import PairingRateLimited, auth_manager
 from .deck_config import DeckConfigError, DeckConfigStore
+from .desktop_services import (
+    DesktopError,
+    DesktopService,
+    SmartProfileStore,
+    validate_audio,
+    validate_clipboard,
+)
 from .device_registry import ActiveDeviceRegistry
 from .discovery import DiscoveryService, get_tailscale_ip
 from .email_notifier import (
@@ -58,6 +65,7 @@ from .virtual_display import (
     VirtualDisplayLifecycle,
     VirtualDisplaySettingsError,
 )
+from .windows_desktop import WindowsDesktop
 
 FRONTEND_DIR = resource_path("frontend")
 WS_SUBPROTOCOL = "pc-control.v1"
@@ -90,6 +98,8 @@ def refresh_pairing_code_menu() -> None:
 
 system_controller = SystemController()
 deck_config_store = DeckConfigStore()
+desktop_service = DesktopService(WindowsDesktop())
+smart_profile_store = SmartProfileStore()
 screen_capture = ScreenCapture()
 virtual_display_manager = VirtualDisplayLifecycle()
 usb_bridge_manager = UsbBridgeManager(port=8000)
@@ -143,6 +153,20 @@ class PairRequest(BaseModel):
 class DeckSaveRequest(BaseModel):
     buttons: list[dict[str, Any]]
     pages: list[dict[str, Any]] | None = None
+
+
+class AudioUpdateRequest(BaseModel):
+    volume: Any = None
+    muted: Any = None
+
+
+class ClipboardWriteRequest(BaseModel):
+    text: Any
+
+
+class SmartProfilesRequest(BaseModel):
+    enabled: Any
+    rules: Any
 
 
 class VirtualDisplayToggleRequest(BaseModel):
@@ -558,6 +582,80 @@ async def save_deck_config(
     except OSError as exc:
         logger.exception("Deck ayarları kaydedilemedi")
         raise HTTPException(status_code=500, detail="Deck ayarları kaydedilemedi.") from exc
+
+
+def require_desktop_auth(authorization: str | None) -> None:
+    if not auth_manager.is_valid(bearer_token(authorization)):
+        raise HTTPException(status_code=401, detail="Geçersiz veya kaldırılmış cihaz yetkisi.")
+
+
+def private_response(payload) -> JSONResponse:
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/desktop/state")
+async def desktop_state(authorization: str | None = Header(default=None)) -> JSONResponse:
+    require_desktop_auth(authorization)
+    return private_response(await desktop_service.snapshot())
+
+
+@app.post("/api/desktop/audio")
+async def update_desktop_audio(payload: AudioUpdateRequest, authorization: str | None = Header(default=None)) -> JSONResponse:
+    require_desktop_auth(authorization)
+    try:
+        validate_audio(payload.volume, payload.muted)
+    except DesktopError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        return private_response(await desktop_service.set_audio(payload.volume, payload.muted))
+    except DesktopError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/desktop/smart-profiles")
+async def get_smart_profiles(authorization: str | None = Header(default=None)) -> JSONResponse:
+    require_desktop_auth(authorization)
+    try:
+        return private_response(await asyncio.to_thread(smart_profile_store.load))
+    except DesktopError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.put("/api/desktop/smart-profiles")
+async def save_smart_profiles(payload: SmartProfilesRequest, authorization: str | None = Header(default=None)) -> JSONResponse:
+    require_desktop_auth(authorization)
+    try:
+        config = await asyncio.to_thread(deck_config_store.load_pages)
+        page_ids = {page["id"] for page in config["pages"]}
+        saved = await asyncio.to_thread(smart_profile_store.replace, payload.enabled, payload.rules, page_ids)
+        return private_response(saved)
+    except (DesktopError, DeckConfigError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Akıllı sayfa ayarları kaydedilemedi.") from exc
+
+
+@app.get("/api/clipboard")
+async def read_pc_clipboard(authorization: str | None = Header(default=None)) -> JSONResponse:
+    require_desktop_auth(authorization)
+    try:
+        return private_response({"text": await desktop_service.read_clipboard()})
+    except DesktopError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/clipboard")
+async def write_pc_clipboard(payload: ClipboardWriteRequest, authorization: str | None = Header(default=None)) -> JSONResponse:
+    require_desktop_auth(authorization)
+    try:
+        validate_clipboard(payload.text)
+    except DesktopError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        await desktop_service.write_clipboard(payload.text)
+        return private_response({"saved": True})
+    except DesktopError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/api/unpair")

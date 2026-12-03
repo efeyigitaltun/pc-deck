@@ -10,4 +10,6 @@ window.PcDeckBridge = {
   setOrientation: (options) => PcDeckNative.setOrientation(options),
   setImmersiveMode: (options) => PcDeckNative.setImmersiveMode(options),
   saveDeckProfile: (options) => PcDeckNative.saveDeckProfile(options),
+  readClipboard: () => PcDeckNative.readClipboard(),
+  writeClipboard: (options) => PcDeckNative.writeClipboard(options),
 };

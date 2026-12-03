@@ -5,6 +5,12 @@ const sandbox = vm.createContext({window:{},console});
 vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../frontend/widgets.js'),'utf8'), sandbox);
 const {normalizePrefs,createTimer,weatherPresentation} = sandbox.window.PcDeckWidgets;
 const {normalizeOrder,moveWidget}=sandbox.window.PcDeckWidgets;
+const {normalizeSizes}=sandbox.window.PcDeckWidgets;
+assert.equal(normalizeSizes({clock:{width:'full',height:'tall'}}).clock.width,'full');
+assert.equal(normalizeSizes({clock:{width:'invalid',height:-1}}).clock.width,'small');
+assert.equal(normalizePrefs({quick:false}).clipboard,false);
+assert.equal(normalizePrefs({quick:false,smart:true}).smart,true);
+assert.equal(normalizePrefs({power:false,clipboard:true}).clipboard,true);
 assert.deepEqual([...normalizeOrder(['weather','weather','unknown','media'])].slice(0,2),['weather','media']);
 assert.deepEqual([...moveWidget(['clock','weather','media'],'media','clock')],['media','clock','weather']);
 assert.equal(normalizePrefs({}).weather,true);
@@ -25,20 +31,25 @@ console.log('Widgets: preference validation, timestamp pause/resume/reload, sing
 
 async function weatherUiRegression() {
   const nodes=new Map();
-  function makeNode(){return {textContent:'',value:'',hidden:false,dataset:{},classList:{add(){},remove(){},toggle(){}},style:{setProperty(){}},children:[],events:{},addEventListener(name,callback){this.events[name]=callback;},async emit(name){return this.events[name]?.({preventDefault(){}});},replaceChildren(){this.children=[];},append(value){this.children.push(value);},setAttribute(name,value){this[name]=value;},getAttribute(name){return this[name];},removeAttribute(){}};}
+  function makeNode(){return {textContent:'',value:'',hidden:false,dataset:{},classList:{add(){},remove(){},toggle(){}},style:{setProperty(name,value){this[name]=value;}},children:[],events:{},addEventListener(name,callback){this.events[name]=callback;},async emit(name){return this.events[name]?.({preventDefault(){}});},replaceChildren(){this.children=[];},append(value){this.children.push(value);},setAttribute(name,value){this[name]=value;},getAttribute(name){return this[name];},removeAttribute(name){delete this[name];}};}
   function node(id){if(!nodes.has(id))nodes.set(id,makeNode());return nodes.get(id);}
   let now=Date.now(),cityName='Van',fail=false;const requests=[];
-  const saved=new Map([['pcdeck.widgets.v1',JSON.stringify({weather:true})]]);
+  const saved=new Map([['pcdeck.widgets.v1',JSON.stringify({weather:true,system:true})]]);
   const state={connected:true,visibleMedia:true,generation:1,baseUrl:'test'};
   const scope=vm.createContext({window:{setInterval(){}},document:{querySelector:node,querySelectorAll:()=>[],createElement:makeNode,addEventListener(){}},navigator:{},localStorage:{getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)},Date:class extends Date{static now(){return now;}},URL,URLSearchParams,console});
   vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../frontend/widgets.js'),'utf8'),scope);
   const ui=scope.window.PcDeckWidgets.create({context:()=>state,toast(){},artwork(){},request:async path=>{
-    requests.push(path);if(path.startsWith('/api/widgets/cities'))return {results:[{name:cityName,latitude:38,longitude:43}]};
+    requests.push(path);if(path==='/api/widgets/system')return {available:true,cpu_percent:27,ram_percent:44,ram_used_gb:7.1,ram_total_gb:16};if(path==='/api/widgets/auto-city')return {name:'Van',latitude:38,longitude:43,source:'ip',approximate:true};
+    if(path.startsWith('/api/media/artwork'))return {artwork:'',source_url:''};
+    if(path.startsWith('/api/widgets/cities'))return {results:[{name:cityName,latitude:38,longitude:43}]};
     if(fail)throw Error('Çevrimdışı');
     return {current:{temperature_2m:12,weather_code:61,is_day:1},updated_at:now/1000};
   }});
   const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();};
-  await ui.refresh();await flush();assert.equal(requests.some(path=>path==='/api/widgets/auto-city'),false,'IP lookup requires explicit device opt-in');
+  const widthChoice=node('#widget-order-list').children[0].children[3].children[0];widthChoice.value='full';await widthChoice.emit('change');assert.equal(JSON.parse(saved.get('pcdeck.widget-sizes.v1')).clock.width,'full');
+  await ui.refresh();await flush();assert.equal(node('#system-cpu').textContent,'27%');assert.equal(node('#system-ram-gauge').style['--level'],'44');assert.equal(requests.some(path=>path==='/api/widgets/auto-city'),true,'requested city lookup is automatic');
+  ui.media({title:'Song',artist:'Artist',available:true,artwork:''});await flush();
+  assert.equal(requests.some(path=>path.startsWith('/api/media/artwork?')),true,'missing covers are looked up automatically');
   node('#weather-search').value='Van';await node('#weather-search-form').emit('submit');await node('#weather-results').children[0].emit('click');await flush();
   assert.equal(node('#weather-temperature').textContent,'12°');
   state.connected=false;now+=21*60000;await ui.refresh();
@@ -48,6 +59,8 @@ async function weatherUiRegression() {
   assert.equal(node('#weather-city').textContent,'İstanbul');
   assert.equal(node('#weather-temperature').textContent,'—°','previous city measurements must not survive a failed city switch');
   assert.equal(node('#weather-details').textContent,'');
+  assert.equal(node('#weather-card').style['--weather-photo'],'none','failed city switch must clear the previous photograph');
+  assert.equal(node('#weather-card').dataset.day,undefined,'failed city switch must clear the previous day state');
   console.log('Weather UI: stale offline snapshots and failed city switches passed');
 }
 weatherUiRegression().catch(error=>{console.error(error);process.exitCode=1;});

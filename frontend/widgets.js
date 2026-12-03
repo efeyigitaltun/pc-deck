@@ -1,12 +1,14 @@
-/* Device-local modular dashboard. External data is requested only on user opt-in. */
+/* Device-local dashboard with automatic weather and missing-cover enrichment. */
 (() => {
   'use strict';
-  const defaults = {media:true,weather:true,pomodoro:false,system:false,clock:true,quick:true,brightness:true};
+  const defaults = {media:true,weather:true,pomodoro:false,system:false,clock:true,power:true,clipboard:true,smart:true,activity:false,connection:false,brightness:true};
   const defaultOrder=['clock','media','audio','active','connection','smart','clipboard','weather','pomodoro','system','quick','brightness'];
   function normalizeOrder(value){return [...new Set([...(Array.isArray(value)?value:[]).filter(key=>defaultOrder.includes(key)),...defaultOrder])];}
   function moveWidget(order,id,target,after=false){if(id===target||!order.includes(id)||!order.includes(target))return [...order];const next=order.filter(key=>key!==id);next.splice(next.indexOf(target)+(after?1:0),0,id);return next;}
+  const defaultSizes={clock:['small','compact'],media:['large','normal'],audio:['small','normal'],active:['small','compact'],connection:['small','compact'],smart:['small','compact'],clipboard:['small','compact'],weather:['large','normal'],pomodoro:['large','tall'],system:['medium','normal'],quick:['small','compact'],brightness:['medium','compact']};
+  function normalizeSizes(value){return Object.fromEntries(defaultOrder.map(key=>[key,{width:['small','medium','large','full'].includes(value?.[key]?.width)?value[key].width:defaultSizes[key][0],height:['compact','normal','tall'].includes(value?.[key]?.height)?value[key].height:defaultSizes[key][1]}]));}
   function normalizePrefs(value) {
-    return Object.fromEntries(Object.entries(defaults).map(([key,fallback])=>[key,typeof value?.[key]==='boolean'?value[key]:fallback]));
+    return Object.fromEntries(Object.entries(defaults).map(([key,fallback])=>[key,typeof value?.[key]==='boolean'?value[key]:(['power','clipboard','smart','activity','connection'].includes(key)&&typeof value?.quick==='boolean'?value.quick:fallback)]));
   }
   function bounded(value, fallback, max=120) { const number=Number(value); return Number.isFinite(number)?Math.max(1,Math.min(max,Math.round(number))):fallback; }
   function createTimer(settings={},saved={}) {
@@ -27,7 +29,7 @@
   function weatherPresentation(code,day=true) {
     if(code===0)return {kind:day?'sun':'night',label:day?'Açık ve güneşli':'Açık gece',icon:day?'☀':'☾'};
     if([1,2,3].includes(code))return {kind:'cloud',label:code===3?'Bulutlu':'Parçalı bulutlu',icon:'☁'};
-    if([45,48].includes(code))return {kind:'cloud',label:'Sisli',icon:'≋'};
+    if([45,48].includes(code))return {kind:'fog',label:'Sisli',icon:'≋'};
     if(code>=95)return {kind:'storm',label:'Gök gürültülü fırtına',icon:'ϟ'};
     if([71,73,75,77,85,86].includes(code))return {kind:'snow',label:'Kar yağışlı',icon:'❄'};
     if([51,53,55,56,57,61,63,65,66,67,80,81,82].includes(code))return {kind:'rain',label:'Yağmurlu',icon:'☂'};
@@ -40,6 +42,9 @@
     let prefs=normalizePrefs(read('pcdeck.widgets.v1',{}));
     let options=read('pcdeck.widget-options.v1',{});if(!options || typeof options!=='object')options={};
     let order=normalizeOrder(read('pcdeck.widget-order.v1',[])),editingLayout=false,drag=null;
+    let sizes=normalizeSizes(read('pcdeck.widget-sizes.v1',{}));
+    const weatherEffects=window.PcDeckWeatherEffects?.create($('#weather-canvas'));
+    let weatherOnscreen=true;
     let timer=createTimer(read('pcdeck.pomodoro.config',{}),read('pcdeck.pomodoro.state',{}));
     let city=read('pcdeck.weather.city',null),weather=read('pcdeck.weather.snapshot',null);
     if(!city || !Number.isFinite(city.latitude)||!Number.isFinite(city.longitude))city=null;
@@ -52,10 +57,20 @@
     const persistTimer=()=>save('pcdeck.pomodoro.state',timer.state);
     const cards=[...document.querySelectorAll('[data-widget-id]')];
     const cardNames={clock:'Saat ve tarih',media:'Şu An Çalan',audio:'Ses kontrolü',active:'Aktif uygulama',connection:'Bağlantı',smart:'Akıllı sayfalar',clipboard:'Pano',weather:'Hava durumu',pomodoro:'Pomodoro',system:'CPU / RAM',quick:'PC kısayolları',brightness:'Monitör parlaklığı'};
+    function sizeSelect(key,dimension){
+      const select=document.createElement('select');select.className='widget-size-select';select.dataset.sizeWidget=key;select.dataset.sizeDimension=dimension;select.setAttribute('aria-label',`${cardNames[key]} ${dimension==='width'?'genişlik':'yükseklik'}`);
+      const choices=dimension==='width'?[['small','Küçük'],['medium','Orta'],['large','Geniş'],['full','Tam satır']]:[['compact','Kısa'],['normal','Normal'],['tall','Uzun']];
+      for(const [value,label] of choices){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=sizes[key][dimension];
+      select.addEventListener('change',()=>{sizes[key][dimension]=select.value;save('pcdeck.widget-sizes.v1',sizes);applySizes();});return select;
+    }
+    function applySizes(){
+      for(const card of cards){const size=sizes[card.dataset.widgetId];card.dataset.width=size.width;card.dataset.height=size.height;}
+      for(const select of document.querySelectorAll('[data-size-widget]'))select.value=sizes[select.dataset.sizeWidget][select.dataset.sizeDimension];
+    }
     function applyOrder(){
       const grid=$('#media-dashboard');for(const key of order){const card=cards.find(item=>item.dataset.widgetId===key);if(card)grid.append(card);}
       const list=$('#widget-order-list');list.replaceChildren();
-      order.forEach((key,index)=>{const row=document.createElement('div'),label=document.createElement('span');row.className='widget-order-row';label.textContent=cardNames[key];row.append(label);for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const button=document.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',`${cardNames[key]} ${direction<0?'yukarı':'aşağı'} taşı`);button.disabled=index+direction<0||index+direction>=order.length;button.addEventListener('click',()=>nudge(key,direction));row.append(button);}list.append(row);});
+      order.forEach((key,index)=>{const row=document.createElement('div'),label=document.createElement('span');row.className='widget-order-row';label.textContent=cardNames[key];row.append(label);for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const button=document.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',`${cardNames[key]} ${direction<0?'yukarı':'aşağı'} taşı`);button.disabled=index+direction<0||index+direction>=order.length;button.addEventListener('click',()=>nudge(key,direction));row.append(button);}const sizeRow=document.createElement('div');sizeRow.className='widget-size-row';sizeRow.append(sizeSelect(key,'width'),sizeSelect(key,'height'));row.append(sizeRow);list.append(row);});
     }
     function nudge(key,direction){const index=order.indexOf(key),target=order[index+direction];if(!target)return;order=moveWidget(order,key,target,direction>0);save('pcdeck.widget-order.v1',order);applyOrder();}
     function setEditing(value){editingLayout=value;$('#panel-media').classList.toggle('is-layout-editing',value);for(const id of ['#widgets-layout-edit','#widgets-stand-edit']){$(id).setAttribute('aria-pressed',String(value));$(id).textContent=value?'✓ Düzeni kaydet':'↕ Düzeni değiştir';}}
@@ -67,6 +82,7 @@
       handle.addEventListener('keydown',event=>{if(['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'].includes(event.key)){event.preventDefault();nudge(card.dataset.widgetId,['ArrowUp','ArrowLeft'].includes(event.key)?-1:1);}});
       toolbar.append(handle);
       for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const button=document.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',`${cardNames[card.dataset.widgetId]} ${direction<0?'önceye':'sonraya'} taşı`);button.addEventListener('click',()=>nudge(card.dataset.widgetId,direction));toolbar.append(button);}
+      const sizeRow=document.createElement('div');sizeRow.className='widget-size-row';sizeRow.append(sizeSelect(card.dataset.widgetId,'width'),sizeSelect(card.dataset.widgetId,'height'));toolbar.append(sizeRow);
       card.prepend(toolbar);
     }
     document.addEventListener('pointermove',event=>{
@@ -89,25 +105,21 @@
     $('#widgets-manage').addEventListener('click',()=>deps.openDialog($('#widgets-dialog')));
     $('#widgets-stand-manage').addEventListener('click',()=>deps.openDialog($('#widgets-dialog')));
     $('#widgets-close').addEventListener('click',()=>deps.closeDialog($('#widgets-dialog')));
-    $('#auto-city-toggle').checked=options.autoCity===true;
-    $('#auto-city-toggle').addEventListener('change',()=>{options.autoCity=$('#auto-city-toggle').checked;save('pcdeck.widget-options.v1',options);lastAutoAttempt=0;void refresh();});
-    $('#online-cover-toggle').checked=options.onlineCover===true;
-    $('#online-cover-toggle').addEventListener('change',()=>{options.onlineCover=$('#online-cover-toggle').checked;save('pcdeck.widget-options.v1',options);coverRevision++;coverKey='';coverResult=null;coverBusy=false;if(media)deps.artwork(media.artwork||'');void refreshCover();});
     function paintSource(){
       const link=$('#media-cover-source');
-      link.hidden=!(coverResult?.artwork && coverResult?.source_url && !media?.artwork && options.onlineCover===true);
+      link.hidden=!(coverResult?.artwork && coverResult?.source_url && !media?.artwork);
       if(!link.hidden)link.href=coverResult.source_url;else link.removeAttribute('href');
     }
     async function refreshCover(){
       paintSource();
-      if(!media || media.artwork || !media.title || !media.artist || !options.onlineCover || !prefs.media || !deps.context().visibleMedia || !deps.context().connected)return;
+      if(!media || media.artwork || !media.title || !media.artist || !prefs.media || !deps.context().visibleMedia || !deps.context().connected)return;
       const key=`${deps.context().baseUrl}|${media.title}|${media.artist}`;
       if(coverKey===key && Date.now()-coverAt<600000){if(coverResult?.artwork)deps.artwork(coverResult.artwork);paintSource();return;}
       if(coverBusy)return;
       coverBusy=true;coverKey=key;coverAt=Date.now();const revision=++coverRevision,context=deps.context();
       try{
         const result=await deps.request(`/api/media/artwork?${new URLSearchParams({title:media.title,artist:media.artist})}`,{},context);
-        if(revision!==coverRevision||!isCurrent(context)||!options.onlineCover||media?.artwork)return;
+        if(revision!==coverRevision||!isCurrent(context)||media?.artwork)return;
         coverResult=result;
         if(result.artwork)deps.artwork(result.artwork);
         paintSource();
@@ -127,10 +139,13 @@
       const stale=weather && (Date.now()-weather.updated_at*1000>1200000 || message);
       $('#weather-status').textContent=message || (stale?'Son kayıt · güncellenmeyi bekliyor':current?'Güncel tahmin':'Şehir seçerek hava durumunu aç.');
       if(!current){
+        $('#weather-card').style.setProperty('--weather-photo','none');delete $('#weather-card').dataset.day;
         $('#weather-temperature').textContent='—°';$('#weather-description').textContent='Hava verisi bekleniyor';$('#weather-details').textContent='';$('#weather-art').dataset.kind='cloud';$('#weather-card').dataset.weather='cloud';return;
       }
       const view=weatherPresentation(current.weather_code,current.is_day!==0);
       $('#weather-card').dataset.weather=view.kind;
+      $('#weather-card').style.setProperty('--weather-photo',`url("/assets/weather/${view.kind}.jpg")`);
+      $('#weather-card').dataset.day=String(current.is_day!==0);
       $('#weather-art').dataset.kind=view.kind;
       const numeric=value=>Number.isFinite(value)?Math.round(value):'—';
       $('#weather-temperature').textContent=`${numeric(current.temperature_2m)}°`;
@@ -138,9 +153,9 @@
       $('#weather-details').textContent=`Hissedilen ${numeric(current.apparent_temperature)}° · Nem %${numeric(current.relative_humidity_2m)} · Rüzgâr ${numeric(current.wind_speed_10m)} km/sa`;
     }
     async function autoCity(){
-      const context=deps.context();if(city||options.autoCity!==true||autoCityBusy||!context.connected||Date.now()-lastAutoAttempt<300000)return;
+      const context=deps.context();if(city||autoCityBusy||!context.connected||Date.now()-lastAutoAttempt<300000)return;
       autoCityBusy=true;lastAutoAttempt=Date.now();const revision=cityRevision;
-      try{const value=await deps.request('/api/widgets/auto-city',{},context);if(revision!==cityRevision||!isCurrent(context)||options.autoCity!==true)return;chooseCity(value);}
+      try{const value=await deps.request('/api/widgets/auto-city',{},context);if(revision!==cityRevision||!isCurrent(context))return;chooseCity(value);}
       catch{if(revision===cityRevision && isCurrent(context))paintWeather('Şehir otomatik bulunamadı. Şehir seçebilirsin.');}
       finally{autoCityBusy=false;}
     }
@@ -229,7 +244,6 @@
     $('#pomodoro-scene').addEventListener('change',()=>{options.scene=$('#pomodoro-scene').value;save('pcdeck.widget-options.v1',options);applyScene();});
     $('#pomodoro-background-form').addEventListener('submit',event=>{event.preventDefault();const value=$('#pomodoro-custom-url').value.trim();if(value){try{if(new URL(value).protocol!=='https:')throw Error();}catch{deps.toast('Görsel için geçerli bir HTTPS adresi gir.','warning');return;}}options.sceneUrl=value;save('pcdeck.widget-options.v1',options);applyScene();});
     for(const button of document.querySelectorAll('[data-widget-power]'))button.addEventListener('click',()=>{if(deps.context().connected && window.confirm(`${button.textContent.trim()} komutu PC'ye gönderilsin mi?`))deps.command({type:'action',action:button.dataset.widgetPower},'PC komutu gönderildi.');});
-    $('#widget-clipboard-open').addEventListener('click',()=>$('#clipboard-open').click());
     function selectedMonitor(){return $('#brightness-monitor').value;}
     function renderBrightness(){
       const select=$('#brightness-monitor'),chosen=select.value;select.replaceChildren();
@@ -261,23 +275,34 @@
       catch(error){if(isCurrent(context))deps.toast(error.message,'warning');}
       finally{brightnessWriting=false;if(isCurrent(context))renderBrightness();}
     });
+    function renderSystem(data,message=''){
+      for(const [key,field] of [['cpu','cpu_percent'],['ram','ram_percent']]){
+        const value=data?.available && Number.isFinite(data[field])?Math.max(0,Math.min(100,Math.round(data[field]))):null;
+        $(`#system-${key}`).textContent=value===null?'—':`${value}%`;
+        const gauge=$(`#system-${key}-gauge`);gauge.style.setProperty('--level',value===null?'0':String(value));gauge.dataset.available=String(value!==null);
+        if(value===null){gauge.removeAttribute('aria-valuenow');gauge.setAttribute('aria-valuetext','Bilgi yok');}else{gauge.setAttribute('aria-valuenow',String(value));gauge.setAttribute('aria-valuetext',`%${value}`);}
+      }
+      $('#system-memory').textContent=data?.available?`${data.ram_used_gb} / ${data.ram_total_gb} GB RAM`:(message||data?.message||'PC bağlantısı bekleniyor');
+    }
     async function refresh(){
       if(timer.tick(Date.now()))announceCompletion();paintTimer();
       const context=deps.context();
       updateVideo();
+      weatherEffects?.update(weather?.current?weatherPresentation(weather.current.weather_code,weather.current.is_day!==0).kind:'cloud',prefs.weather && context.visibleMedia && weatherOnscreen);
       if(!context.connected || (brightnessBase && brightnessBase!==context.baseUrl)){brightnessRevision++;monitors=[];brightnessBase='';lastBrightness=0;$('#brightness-level').disabled=true;$('#brightness-value').textContent='—';}
       if(!context.visibleMedia)return;
       if(prefs.weather && !city)void autoCity();
       void loadBrightness();
       if(weather && (!context.connected || Date.now()-weather.updated_at*1000>1200000))paintWeather(!context.connected?'Çevrimdışı · son kayıt':'Son kayıt · güncellenmeyi bekliyor');
       void loadWeather();void refreshCover();
-      if(prefs.system && context.connected && !systemBusy && Date.now()-lastSystem>3000){systemBusy=true;lastSystem=Date.now();try{const data=await deps.request('/api/widgets/system',{},context);if(isCurrent(context)){$('#system-cpu').textContent=data.available?`${Math.round(data.cpu_percent)}%`:'—';$('#system-ram').textContent=data.available?`${Math.round(data.ram_percent)}%`:'—';$('#system-memory').textContent=data.available?`${data.ram_used_gb} / ${data.ram_total_gb} GB`:(data.message||'Veri yok');}}catch{if(isCurrent(context))$('#system-memory').textContent='Bağlantı bekleniyor';}finally{systemBusy=false;}}
-      if(!context.connected){$('#system-cpu').textContent='—';$('#system-ram').textContent='—';$('#system-memory').textContent='PC bağlantısı yok';}
+      if(prefs.system && context.connected && !systemBusy && Date.now()-lastSystem>3000){systemBusy=true;lastSystem=Date.now();try{const data=await deps.request('/api/widgets/system',{},context);if(isCurrent(context))renderSystem(data);}catch{if(isCurrent(context))renderSystem(null,'Bağlantı bekleniyor');}finally{systemBusy=false;}}
+      if(!context.connected)renderSystem(null,'PC bağlantısı yok');
     }
-    applyOrder();applyPrefs();applyScene();$('#weather-city-settings').open=!city && options.autoCity!==true;paintWeather();paintTimer();
+    if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{weatherOnscreen=entries[0]?.isIntersecting===true;weatherEffects?.update(weather?.current?weatherPresentation(weather.current.weather_code,weather.current.is_day!==0).kind:'cloud',prefs.weather&&deps.context().visibleMedia&&weatherOnscreen);});observer.observe($('#weather-card'));}
+    applyOrder();applySizes();applyPrefs();applyScene();$('#weather-city-settings').open=false;paintWeather();paintTimer();
     window.setInterval(()=>void refresh(),1000);
     document.addEventListener('visibilitychange',()=>void refresh());
     return {media:updateMedia,refresh};
   }
-  window.PcDeckWidgets={normalizePrefs,normalizeOrder,moveWidget,createTimer,weatherPresentation,create};
+  window.PcDeckWidgets={normalizePrefs,normalizeSizes,normalizeOrder,moveWidget,createTimer,weatherPresentation,create};
 })();

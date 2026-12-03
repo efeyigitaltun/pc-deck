@@ -167,6 +167,14 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ### Deck ikonları, sıralama ve profil yedekleme
 
+#### v38: Kart boyutları, hava fotoğrafları ve bağımsız araçlar
+
+- **Düzeni değiştir** veya **Widget’ları yönet → Kart sırasını ayarla** üzerinden her kartın genişliğini Küçük/Orta/Geniş/Tam satır, yüksekliğini Kısa/Normal/Uzun seçebilirsiniz. İçeriğin gerektirdiği alan korunur; boyutlar ve sıra cihazda kaydedilir. Portre ve yatay Stand aynı seçimleri kullanır.
+- Hava kartı koşula uygun uygulamaya dahil **1920 px fotoğraf** gösterir; yağmur, kar ve fırtına fotoğraf üzerinde hareket eder. Görünmeyen sahneler durur, hareket azaltma tercihinde sabit görüntü kullanılır. [Fotoğraf kaynakları ve lisansları](frontend/assets/weather/CREDITS.md).
+- Canlı CPU **lavanta**, RAM **şeftali** halka göstergeleridir. PC Kısayolları, Pano, Akıllı Sayfalar, Aktif Uygulama ve Bağlantı ayrı ayrı açılıp kapatılır; eski grup tercihleri taşınır.
+- Kayıtlı şehir yoksa yaklaşık şehir PC'nin çıkış IP'siyle **ipwho.is** üzerinden otomatik bulunur. VPN farklı şehir gösterebilir; manuel şehir korunur. GPS izni yalnız **Konumumu kullan** düğmesine basıldığında istenir.
+- Yerel medya kapağı eksikse başlık ve sanatçı **iTunes Search** ile otomatik aranır. Şehir ve kapak için ayrı etkinleştirme anahtarları kaldırılmıştır; kullanılan servisler widget ayarlarında belirtilir.
+
 #### v36: Gerçek hareketli sahneler, kart sırası ve monitör parlaklığı
 
 - Pomodoro sahneleri artık uygulamaya dahil edilen **gerçek, sessiz 720p MP4** döngüleridir. Şömine, yağmurlu orman ve kamp ateşi ağsız da çalışır. Kart görünmüyorsa video durur; hareket azaltma/veri tasarrufu açıkken poster gösterilir. **Canlı sahneyi oynat** düğmesiyle sahneyi isteğe bağlı başlatabilir veya durdurabilirsiniz. Kaynak ve lisanslar: [sahne kredileri](frontend/assets/scenes/CREDITS.md).
@@ -208,7 +216,7 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 - Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
 - En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; ikonlar için `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
 - **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
-- Frontend önbellek sürümü `v36`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+- Frontend önbellek sürümü `v38`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
 
 ### USB bağlantısında ekran yönetimi
 

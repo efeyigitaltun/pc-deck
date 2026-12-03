@@ -17,7 +17,7 @@ frontend_datas = [
 hiddenimports = []
 for package in ("uvicorn", "fastapi", "websockets", "mss", "simplejpeg", "pystray", "psutil"):
     hiddenimports += collect_submodules(package)
-for package in ("pycaw", "comtypes", "winrt"):
+for package in ("pycaw", "comtypes", "winrt", "screen_brightness_control", "wmi"):
     hiddenimports += collect_submodules(package)
 desktop_binaries = collect_dynamic_libs("winrt")
 desktop_datas = collect_data_files("winrt", includes=["**/*.pywinrt"])
@@ -25,7 +25,7 @@ hiddenimports += [
     "winrt.windows.foundation", "winrt.windows.foundation.collections",
     "winrt.windows.media", "winrt.windows.media.control", "winrt.windows.storage.streams",
 ]
-hiddenimports += ["PIL.Image", "PIL.ImageDraw", "uvicorn.logging"]
+hiddenimports += ["PIL.Image", "PIL.ImageDraw", "uvicorn.logging", "pythoncom", "pywintypes"]
 
 analysis = Analysis(
     [str(project_root / "backend" / "tray_app.py")],

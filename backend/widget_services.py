@@ -82,6 +82,18 @@ class WidgetServices:
         self.covers = MemoryCache(64)
         self.cities = MemoryCache()
         self.forecasts = MemoryCache()
+        self.location = MemoryCache(1)
+
+    def auto_city(self):
+        def load():
+            result = self.get_json('https://ipwho.is/?fields=success,city,latitude,longitude')
+            if not isinstance(result, dict) or result.get('success') is not True:
+                raise ValueError('Yaklaşık şehir bulunamadı.')
+            latitude, longitude = result.get('latitude'), result.get('longitude')
+            if not isinstance(latitude, (float, int)) or not isinstance(longitude, (float, int)) or not math.isfinite(latitude) or not math.isfinite(longitude) or not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+                raise ValueError('Yaklaşık konum verisi geçersiz.')
+            return {'name': str(result.get('city') or 'Yaklaşık konum')[:80], 'latitude': round(latitude, 2), 'longitude': round(longitude, 2), 'source': 'ip', 'approximate': True}
+        return self.location.resolve('pc', 21600, load)
 
     @staticmethod
     def get_json(url):

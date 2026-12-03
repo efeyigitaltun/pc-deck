@@ -167,6 +167,14 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ### Deck ikonları, sıralama ve profil yedekleme
 
+#### v36: Gerçek hareketli sahneler, kart sırası ve monitör parlaklığı
+
+- Pomodoro sahneleri artık uygulamaya dahil edilen **gerçek, sessiz 720p MP4** döngüleridir. Şömine, yağmurlu orman ve kamp ateşi ağsız da çalışır. Kart görünmüyorsa video durur; hareket azaltma/veri tasarrufu açıkken poster gösterilir. **Canlı sahneyi oynat** düğmesiyle sahneyi isteğe bağlı başlatabilir veya durdurabilirsiniz. Kaynak ve lisanslar: [sahne kredileri](frontend/assets/scenes/CREDITS.md).
+- **Düzeni değiştir** ile kartları taşıma tutamacından sürükleyin veya ↑/↓ düğmelerini kullanın. Tutamaç odaktayken klavye okları da çalışır. Widget ayarlarında **Kart sırasını ayarla** listesi vardır. Sıra cihazda kaydedilir; portre ve Stand aynı sırayı kullanır.
+- **Monitör parlaklığı** kartı WMI/DDC/CI ile gerçek monitörü yönetir. Monitörü seçip sürgüyü bırakınca değer gönderilir; destek yoksa kontrol devre dışı kalır. Harici monitörün fiziksel ayarlarında DDC/CI açık olmalıdır. Yeni Windows bağımlılığı screen-brightness-control, PyInstaller paketine de eklenmiştir.
+- Yeni cihazlarda Hava Durumu varsayılan açıktır. IP ile otomatik şehir varsayılan kapalıdır; Widget ayarlarında **IP adresimi ipwho.is üzerinden kullanarak şehri bul** seçeneğini açıkça etkinleştirirseniz kayıtlı şehir yokken yaklaşık şehir bulunur; en fazla 6 saat önbellekler. GPS izin penceresi açılmaz; IP tespiti GPS doğruluğunda değildir, VPN/USB/Tailscale kullanımında PC'nin çıkış şehrini gösterebilir. Manuel seçilmiş şehir korunur; otomatik seçenek kapatılabilir. Ayrı **Konumumu kullan** düğmesi cihazın normal GPS iznini kullanmaya devam eder.
+- Kapaklar kare çerçevede kırpılmadan gösterilir; geniş/dikey kapak boşluklarını bulanık kapak zemini doldurur. Kart yüzeyleri, hava çizimleri ve tipografi yenilenmiştir.
+
 #### v35: Modüler widget ve Stand paneli
 
 - **Medya → Widget’ları yönet** ile Şu An Çalan, Hava Durumu, Pomodoro, CPU/RAM, Saat ve Hızlı Araçlar gruplarını açıp kapatın. Tercihler cihazda saklanır; yatay tam ekranda yalnız seçtiğiniz gruplar görünür. Çok kart seçerseniz içerik kaydırılabilir. Ses kartı medya veya sistem grubu açıkken görünür.
@@ -200,7 +208,7 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 - Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
 - En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; ikonlar için `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
 - **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
-- Frontend önbellek sürümü `v35`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+- Frontend önbellek sürümü `v36`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
 
 ### USB bağlantısında ekran yönetimi
 

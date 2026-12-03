@@ -1,11 +1,17 @@
-const CACHE_NAME = "pc-kontrol-shell-v35";
+const CACHE_NAME = "pc-kontrol-shell-v36";
 const APP_SHELL = [
   "/",
-  "/style.css?v=35",
-  "/widgets.css?v=35",
-  "/app.js?v=35",
-  "/desktop-tools.js?v=35",
-  "/widgets.js?v=35",
+  "/style.css?v=36",
+  "/widgets.css?v=36",
+  "/app.js?v=36",
+  "/desktop-tools.js?v=36",
+  "/widgets.js?v=36",
+  "/assets/scenes/forest.mp4",
+  "/assets/scenes/forest.jpg",
+  "/assets/scenes/fireplace.mp4",
+  "/assets/scenes/fireplace.jpg",
+  "/assets/scenes/campfire.mp4",
+  "/assets/scenes/campfire.jpg",
   "/assets/scenes/forest.svg",
   "/assets/scenes/fireplace.svg",
   "/assets/scenes/campfire.svg",
@@ -41,16 +47,30 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function sceneRange(response, range) {
+  const data = await response.arrayBuffer();
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range || "");
+  if (!match || (!match[1] && !match[2])) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${data.byteLength}` } });
+  const start = match[1] ? Number(match[1]) : Math.max(0, data.byteLength - Number(match[2]));
+  const end = Math.min(data.byteLength - 1, match[1] && match[2] ? Number(match[2]) : data.byteLength - 1);
+  if (start > end || start >= data.byteLength) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${data.byteLength}` } });
+  return new Response(data.slice(start, end + 1), { status: 206, headers: { "Content-Type": "video/mp4", "Content-Length": String(end - start + 1), "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${end}/${data.byteLength}` } });
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/")) return;
+  if (url.pathname.startsWith("/assets/scenes/") && url.pathname.endsWith(".mp4") && request.headers.has("range")) {
+    event.respondWith(caches.match(url.pathname).then(cached => cached ? sceneRange(cached, request.headers.get("range")) : fetch(request)));
+    return;
+  }
 
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok) {
+        if (response.ok && response.status !== 206) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }

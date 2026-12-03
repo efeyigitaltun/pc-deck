@@ -8,6 +8,15 @@ from backend.widget_services import WidgetServices, clean_media_text, matching_t
 
 
 class WidgetServiceTests(unittest.TestCase):
+    def test_automatic_city_uses_coarse_location_and_caches(self):
+        service=WidgetServices()
+        service.get_json=Mock(return_value={'success':True,'city':'Van','latitude':38.4938,'longitude':43.3848,'ip':'private'})
+        city=service.auto_city()
+        self.assertEqual(city['name'],'Van')
+        self.assertEqual(city['latitude'],38.49)
+        self.assertNotIn('ip',city)
+        self.assertEqual(service.auto_city(),city)
+        self.assertEqual(service.get_json.call_count,1)
     def test_matching_cover_is_resized_hashed_and_cached(self):
         from PIL import Image
         image = io.BytesIO()

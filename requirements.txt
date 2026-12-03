@@ -3,6 +3,7 @@ uvicorn[standard]>=0.30,<1.0
 mss>=10.0,<11.0
 Pillow>=10.4,<13.0
 psutil>=6.0,<8.0
+screen-brightness-control>=0.27,<0.28; sys_platform == "win32"
 simplejpeg>=1.8,<2.0
 pystray>=0.19.5,<1.0
 pyinstaller>=6.10,<7.0

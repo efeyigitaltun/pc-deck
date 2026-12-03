@@ -26,7 +26,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .auth import PairingRateLimited, auth_manager
 from .deck_config import DeckConfigError, DeckConfigStore
@@ -39,6 +39,7 @@ from .desktop_services import (
 )
 from .device_registry import ActiveDeviceRegistry
 from .discovery import DiscoveryService, get_tailscale_ip
+from .display_brightness import BrightnessService
 from .email_notifier import (
     EmailDeliveryError,
     EmailNotConfigured,
@@ -595,6 +596,36 @@ def private_response(payload) -> JSONResponse:
 
 
 widget_services = WidgetServices()
+brightness_service = BrightnessService()
+
+
+class BrightnessRequest(BaseModel):
+    monitor_id: str = Field(min_length=1, max_length=80, strict=True)
+    value: int = Field(ge=0, le=100, strict=True)
+
+
+@app.get('/api/widgets/brightness')
+async def widget_brightness(authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    return private_response(await asyncio.to_thread(brightness_service.state))
+
+
+@app.post('/api/widgets/brightness')
+async def set_widget_brightness(payload: BrightnessRequest, authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    try:
+        return private_response(await asyncio.to_thread(brightness_service.set, payload.monitor_id, payload.value))
+    except DesktopError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get('/api/widgets/auto-city')
+async def widget_auto_city(authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    try:
+        return private_response(await asyncio.to_thread(widget_services.auto_city))
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail='Yaklaşık şehir bulunamadı; şehir aramasını kullanabilirsiniz.') from exc
 
 
 @app.get("/api/widgets/system")

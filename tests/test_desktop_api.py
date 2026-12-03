@@ -16,7 +16,7 @@ from tests.test_usb_screen_http import loopback_request
 
 class DesktopApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_widget_endpoints_require_auth_and_never_cache_responses(self):
-        endpoints = ('/api/widgets/system', '/api/widgets/cities?name=Van', '/api/widgets/weather?latitude=38&longitude=43', '/api/media/artwork?title=Song&artist=Artist')
+        endpoints = ('/api/widgets/system', '/api/widgets/cities?name=Van', '/api/widgets/weather?latitude=38&longitude=43', '/api/media/artwork?title=Song&artist=Artist', '/api/widgets/brightness', '/api/widgets/auto-city')
         for path in endpoints:
             code, _, _ = await loopback_request('GET', path)
             self.assertEqual(code, 401, path)
@@ -29,6 +29,14 @@ class DesktopApiTests(unittest.IsolatedAsyncioTestCase):
             code, _, _ = await loopback_request('GET', '/api/widgets/weather?latitude=999&longitude=0', self.token)
             self.assertEqual(code, 422)
             weather.assert_not_called()
+        with patch.object(main.brightness_service, 'set', return_value={'id':'monitor','brightness':50}) as write:
+            for value in (True, -1, 101, 1.5, '50'):
+                code, _, _ = await loopback_request('POST','/api/widgets/brightness',self.token,payload={'monitor_id':'monitor','value':value})
+                self.assertEqual(code,422)
+            write.assert_not_called()
+            code, _, _ = await loopback_request('POST','/api/widgets/brightness',self.token,payload={'monitor_id':'monitor','value':50})
+            self.assertEqual(code,200)
+            write.assert_called_once_with('monitor',50)
 
     async def asyncSetUp(self):
         self.temp = TemporaryDirectory()

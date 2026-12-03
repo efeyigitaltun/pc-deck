@@ -12,7 +12,7 @@ function harness() {
       value: "", textContent: "", disabled: false, checked: false, open: false, dataset: {}, style: { setProperty() {} }, children: [],
       addEventListener: (name, callback) => listeners.set(name, callback),
       emit: async (name) => listeners.get(name)?.({ target: result }),
-      setAttribute() {}, replaceChildren() { this.children = []; },
+      setAttribute() {}, removeAttribute(name) { delete this[name]; }, replaceChildren() { this.children = []; },
       append(...items) { this.children.push(...items); }, add(item) { this.children.push(item); }, focus() {}, select() {},
     };
     nodes.set(id, result);
@@ -76,6 +76,17 @@ const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve()
   assert.equal(h.node("#media-duration").textContent, "04:05");
   assert.equal(h.node("#media-progress").value, 125);
   assert.equal(h.node("#media-progress").max, 245);
+  h.data.media.artwork = "data:image/jpeg;base64,/9j/AA==";
+  await h.tools.start();
+  assert.equal(h.node("#media-artwork-image").src, h.data.media.artwork);
+  assert.equal(h.node("#media-artwork-image").hidden, false);
+  await h.node("#media-artwork-image").emit("error");
+  await h.tools.start();
+  assert.equal(h.node("#media-artwork-image").hidden, true, "failed image must keep the fallback on the next poll");
+  h.data.media.artwork = "https://untrusted.example/cover.jpg";
+  await h.tools.start();
+  assert.equal(h.node("#media-artwork-image").hidden, true);
+  assert.equal(h.node("#media-artwork-image").src, undefined);
   assert.equal(h.api.formatMediaTime(3661), "1:01:01");
   assert.equal(h.api.formatMediaTime(-1), "—:—");
   assert.equal(h.api.formatMediaTime(NaN), "—:—");

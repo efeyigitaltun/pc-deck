@@ -26,14 +26,21 @@ class DesktopFrontendTests(unittest.TestCase):
         result = subprocess.run([node, str(ROOT / "tests/test_desktop_tools.js")], capture_output=True, text=True, timeout=15, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_media_fullscreen_lifecycle(self):
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js required")
+        result = subprocess.run([node, str(ROOT / "tests/test_media_fullscreen.js")], capture_output=True, text=True, timeout=15, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_module_cached_and_android_clipboard_is_explicit(self):
         html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
         sw = (ROOT / "frontend/sw.js").read_text(encoding="utf-8")
         bridge = (ROOT / "mobile/src/capacitor-bridge.js").read_text(encoding="utf-8")
         native = (ROOT / "mobile/android/app/src/main/java/com/pcdeck/kontrol/PcDeckNativePlugin.java").read_text(encoding="utf-8")
-        self.assertIn('/desktop-tools.js?v=32', html)
-        self.assertIn('/desktop-tools.js?v=32', sw)
-        self.assertLess(html.index('/desktop-tools.js?v=32'), html.index('/app.js?v=32'))
+        self.assertIn('/desktop-tools.js?v=34', html)
+        self.assertIn('/desktop-tools.js?v=34', sw)
+        self.assertLess(html.index('/desktop-tools.js?v=34'), html.index('/app.js?v=34'))
         self.assertIn("PcDeckNative.readClipboard()", bridge)
         self.assertIn("PcDeckNative.writeClipboard(options)", bridge)
         self.assertIn("getPrimaryClip()", native)

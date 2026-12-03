@@ -167,10 +167,11 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ### Deck ikonları, sıralama ve profil yedekleme
 
-#### v32: Medya merkezi, akıllı sayfalar ve pano
+#### v34: Medya merkezi, akıllı sayfalar ve pano
 
 - Ayrı **Medya** sekmesi saat/tarih, büyük oynatıcı, dairesel ses göstergesi, aktif uygulama ve bağlantı kartlarını bir araya getirir. Deck'teki **Medya ve hızlı araçlar** düğmesi bu sayfayı açar. Dar ekranlarda kartlar alt alta, geniş ekranlarda yan yana yerleşir.
-- Ses kartı Windows'un varsayılan ses çıkışını 0–100 kaydırıcıyla yönetir. Kaydırıcı sessizlik durumunu değiştirmez; **Sessize al / Sesi aç** ayrı düğmedir. Önceki, oynat/duraklat ve sonraki komutları mevcut WebSocket kanalından gönderilir. Parça/sanatçı ve salt okunur süre/ilerleme bilgisi Windows SMTC'ye bilgi veren uygulamalardan gelir; süre bilinmiyorsa **—:—** gösterilir. Kapak alanı yerel müzik simgesidir.
+- Ses kartı Windows'un varsayılan ses çıkışını 0–100 kaydırıcıyla yönetir. Kaydırıcı sessizlik durumunu değiştirmez; **Sessize al / Sesi aç** ayrı düğmedir. Önceki, oynat/duraklat ve sonraki komutları mevcut WebSocket kanalından gönderilir. Parça/sanatçı ve salt okunur süre/ilerleme bilgisi Windows SMTC'ye bilgi veren uygulamalardan gelir; süre bilinmiyorsa **—:—** gösterilir. Kapak görseli Windows medya oturumundan alınır; kaynak görsel sağlamıyorsa müzik simgesi gösterilir. Görseller en fazla 512 piksele küçültülür ve yalnız bellekte tutulur.
+- **Yatay tam ekran** düğmesi, telefonu yan koyarak kullanılabilen kapak/oynatıcı/ses düzenini açar. Android yönü yataya kilitler ve sistem çubuklarını gizler. Tarayıcı tam ekrana izin vermiyorsa menüler gizlenerek odak modu açılır; telefonu elle yana çevirebilirsiniz. **Tam ekrandan çık**, Android geri tuşu veya Escape normal görünüme döndürür.
 - **Akıllı sayfalar** penceresinde `Code.exe`, `obs64.exe` gibi yalnız dosya adını bir Deck sayfasıyla eşleştirin ve otomatik geçişi etkinleştirip kaydedin. En fazla 32 kural desteklenir. Düzenleme, sürükleme, kayıt ve açık pencereler sırasında geçiş ertelenir. Elle seçtiğiniz sayfa PC'deki aktif uygulama değişene kadar korunur. Kurallar PC'nin kullanıcı veri klasöründeki `smart_profiles.json` içinde tutulur; pencere başlıkları, tam dosya yolları ve geçmiş saklanmaz.
 - **Pano paylaş** penceresinde önce **Cihaz panosundan al** veya **PC panosundan al** ile metni önizleyin; sonra **PC panosuna gönder** veya **Cihaz panosuna kopyala** düğmesine basın. Alana elle metin/link de yapıştırabilirsiniz. En fazla 32768 Unicode karakter kabul edilir; dosya/resim aktarılmaz. Pano arka planda okunmaz, snapshot'a girmez, diske/loga yazılmaz; pencere kapanınca veya PC profili değişince önizleme temizlenir. Panoya yazma mevcut içeriği değiştirir.
 - Android'de pano native ClipboardManager köprüsünü kullanır ve güncel APK gerektirir. Tarayıcı pano okumasını engelliyorsa elle yapıştırın; güvenli bağlam gerektiren tarayıcı izinleri sistem tarafından yönetilir.
@@ -190,7 +191,7 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 - Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
 - En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; ikonlar için `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
 - **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
-- Frontend önbellek sürümü `v32`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+- Frontend önbellek sürümü `v34`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
 
 ### USB bağlantısında ekran yönetimi
 

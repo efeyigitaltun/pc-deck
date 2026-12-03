@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=32">
+    <link rel="stylesheet" href="/style.css?v=34">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -161,12 +161,12 @@
         </section>
 
         <section id="panel-media" class="tab-panel media-panel" role="tabpanel" aria-labelledby="tab-media" hidden>
-          <div class="media-page-heading"><div><p class="eyebrow">KONTROL PANELİ</p><h2>Medya merkezi</h2></div><span id="media-live-badge" class="media-live-badge">BAĞLANTI BEKLENİYOR</span></div>
+          <div class="media-page-heading"><div><p class="eyebrow">KONTROL PANELİ</p><h2>Medya merkezi</h2></div><div class="media-heading-actions"><button id="media-fullscreen-toggle" type="button" aria-label="Medya yatay tam ekran modunu aç"><span aria-hidden="true">⛶</span> Yatay tam ekran</button><span id="media-live-badge" class="media-live-badge">BAĞLANTI BEKLENİYOR</span></div></div><button id="media-fullscreen-exit" type="button" aria-label="Medya tam ekranından çık" hidden>✕ <span>Tam ekrandan çık</span></button>
           <div class="media-dashboard">
             <section class="media-card media-clock-card" aria-label="Saat ve tarih"><p class="media-card-caption"><span class="media-status-dot" aria-hidden="true"></span> ŞİMDİ</p><time id="media-clock" class="media-clock">—:—</time><p id="media-date" class="media-date">Tarih yükleniyor</p><div class="media-clock-footer"><span>RİTMİNİ BUL.</span><span aria-hidden="true">✳</span></div></section>
             <section class="media-card media-player-card" aria-label="Medya oynatıcı">
               <p class="media-card-caption">ŞU AN ÇALAN <span class="media-player-mark" aria-hidden="true">♫</span></p>
-              <div class="media-track"><div class="media-artwork" aria-hidden="true"><svg viewBox="0 0 80 80" fill="none"><circle cx="40" cy="40" r="30" stroke="currentColor" opacity=".22"/><circle cx="40" cy="40" r="21" stroke="currentColor" opacity=".35"/><path d="M48 23v27a8 8 0 11-5-7V27l17-4v22a8 8 0 11-5-7V20l-12 3" fill="currentColor"/></svg></div><div class="media-track-copy"><strong id="desktop-media-title" aria-live="polite">Müzik için yer aç</strong><span id="desktop-media-artist">PC'de bir parça açtığında burada görünür.</span><span id="media-playback-state" class="media-playback-state">BEKLENİYOR</span></div></div>
+              <div class="media-track"><div id="media-artwork" class="media-artwork"><img id="media-artwork-image" alt="Çalan medyanın kapağı" decoding="async" hidden><svg viewBox="0 0 80 80" fill="none" aria-hidden="true"><circle cx="40" cy="40" r="30" stroke="currentColor" opacity=".22"/><circle cx="40" cy="40" r="21" stroke="currentColor" opacity=".35"/><path d="M48 23v27a8 8 0 11-5-7V27l17-4v22a8 8 0 11-5-7V20l-12 3" fill="currentColor"/></svg></div><div class="media-track-copy"><strong id="desktop-media-title" aria-live="polite">Müzik için yer aç</strong><span id="desktop-media-artist">PC'de bir parça açtığında burada görünür.</span><span id="media-playback-state" class="media-playback-state">BEKLENİYOR</span></div></div>
               <div class="media-timeline"><progress id="media-progress" max="1" value="0" aria-label="Parça ilerlemesi"></progress><div><span id="media-elapsed">—:—</span><span id="media-duration">—:—</span></div></div>
               <div class="desktop-media-controls" role="group" aria-label="PC medya kontrolleri"><button type="button" data-desktop-media="previous" aria-label="Önceki parça"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h3v14H5zm14 0v14L9 12z"/></svg></button><button id="desktop-play" type="button" data-desktop-media="play_pause"><svg class="media-play-symbol" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg><svg class="media-pause-symbol" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg><span id="desktop-play-label" class="sr-only">Oynat</span></button><button type="button" data-desktop-media="next" aria-label="Sonraki parça"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h3v14h-3zM5 5l10 7-10 7z"/></svg></button></div>
             </section>
@@ -420,7 +420,7 @@
       </nav>
     </div>
 
-    <script src="/desktop-tools.js?v=32" defer></script>
-    <script src="/app.js?v=32" defer></script>
+    <script src="/desktop-tools.js?v=34" defer></script>
+    <script src="/app.js?v=34" defer></script>
   </body>
 </html>

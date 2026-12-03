@@ -1363,6 +1363,10 @@ function setLandscapeFullscreenActive(active) {
   const isActive = Boolean(active && mode);
   state.screenFullscreenActive = isActive && mode === "screen";
   state.deckFullscreenActive = isActive && mode === "deck";
+  const mediaActive = isActive && mode === "media";
+  document.querySelector("#panel-media").classList.toggle("is-fullscreen", mediaActive);
+  appShell.classList.toggle("is-media-fullscreen", mediaActive);
+  document.querySelector("#media-fullscreen-exit").hidden = !mediaActive;
   setScreenFullscreenControlsOpen(false);
   screenPanel.classList.toggle("is-fullscreen", state.screenFullscreenActive);
   deckPanel.classList.toggle("is-fullscreen", state.deckFullscreenActive);
@@ -1375,7 +1379,7 @@ function setLandscapeFullscreenActive(active) {
 }
 
 async function enterLandscapeFullscreen(target, mode) {
-  if (!target || !["deck", "screen"].includes(mode) || state.landscapeFullscreenTransition) return false;
+  if (!target || !["deck", "screen", "media"].includes(mode) || state.landscapeFullscreenTransition) return false;
   if (state.landscapeFullscreenTarget === target && state.landscapeFullscreenMode === mode) return true;
   state.landscapeFullscreenTransition = true;
   state.landscapeFullscreenTarget = target;
@@ -1391,10 +1395,13 @@ async function enterLandscapeFullscreen(target, mode) {
       await nativeBridge.setOrientation({ orientation: "landscape" });
       await nativeBridge.setImmersiveMode({ enabled: true });
     } else {
-      if (typeof target.requestFullscreen !== "function") {
-        throw new Error("Bu tarayıcı tam ekran modunu desteklemiyor.");
+      try {
+        if (typeof target.requestFullscreen !== "function") throw new Error("Bu tarayıcı tam ekran modunu desteklemiyor.");
+        await target.requestFullscreen();
+      } catch (error) {
+        if (mode !== "media") throw error;
+        showToast("Medya odak modu açıldı. Yatay kullanım için cihazı yana çevirin.", "info");
       }
-      await target.requestFullscreen();
       try {
         const orientation = window.screen?.orientation;
         if (typeof orientation?.lock === "function") await orientation.lock("landscape");
@@ -1468,6 +1475,9 @@ async function exitLandscapeFullscreen() {
 
 window.addEventListener("pcdeckbackbutton", () => {
   if (state.nativeMode && state.landscapeFullscreenMode) void exitLandscapeFullscreen();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.landscapeFullscreenMode === "media") void exitLandscapeFullscreen();
 });
 
 function setScreenStatus(message) {
@@ -2909,6 +2919,10 @@ deckFullscreenToggle.addEventListener("click", () => {
   void enterLandscapeFullscreen(deckPanel, "deck");
 });
 deckFullscreenExit.addEventListener("click", () => void exitLandscapeFullscreen());
+document.querySelector("#media-fullscreen-toggle").addEventListener("click", () => {
+  void enterLandscapeFullscreen(document.querySelector("#panel-media"), "media");
+});
+document.querySelector("#media-fullscreen-exit").addEventListener("click", () => void exitLandscapeFullscreen());
 templateGrid.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-template-id]") : null;
   if (!button) return;
@@ -4113,6 +4127,7 @@ for (const tab of document.querySelectorAll(".nav-tab")) {
   });
 }
 function activateTab(selectedTab) {
+  if (state.landscapeFullscreenMode === "media" && selectedTab.dataset.tab !== "media") void exitLandscapeFullscreen();
   const enteringLive = selectedTab.dataset.tab === "live" && !isLiveTabActive();
   const leavingLive = isLiveTabActive() && selectedTab.dataset.tab !== "live";
   if (leavingLive) stopVirtualDisplayStatusPolling();
@@ -4187,7 +4202,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=32").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=34").catch(() => {});
   }
 
   const mode = state.connectionMode;

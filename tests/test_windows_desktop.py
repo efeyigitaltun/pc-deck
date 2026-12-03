@@ -1,17 +1,57 @@
 from __future__ import annotations
 
+import base64
 import ctypes
+import io
 import unittest
 from contextlib import contextmanager
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from backend.desktop_services import DesktopError
-from backend.windows_desktop import WindowsDesktop, media_timeline
+from backend.windows_desktop import WindowsDesktop, media_timeline, normalize_artwork
+
+
+class MediaArtworkTests(unittest.IsolatedAsyncioTestCase):
+    async def test_thumbnail_failure_preserves_metadata_and_new_track_clears_cover(self):
+        import sys
+        properties = SimpleNamespace(title="First", artist="Artist", album_title="Album", thumbnail=object())
+        session = Mock(source_app_user_model_id="player")
+        session.try_get_media_properties_async = AsyncMock(return_value=properties)
+        session.get_playback_info.return_value = SimpleNamespace(playback_status=4)
+        session.get_timeline_properties.return_value = None
+        manager = Mock()
+        manager.get_current_session.return_value = session
+        module = SimpleNamespace(GlobalSystemMediaTransportControlsSessionManager=SimpleNamespace(request_async=AsyncMock(return_value=manager)))
+        provider = WindowsDesktop()
+        with patch.dict(sys.modules, {"winrt.windows.media.control": module}), patch.object(provider, "require_windows"), patch("backend.windows_desktop.read_media_artwork", new_callable=AsyncMock) as read:
+            read.return_value = "data:image/jpeg;base64,test"
+            self.assertTrue((await provider.media_state())["artwork"])
+            await provider.media_state()
+            self.assertEqual(read.await_count, 1, "same track should reuse the in-memory thumbnail")
+            properties.title = "Second"
+            read.side_effect = TimeoutError
+            state = await provider.media_state()
+            self.assertEqual(state["title"], "Second")
+            self.assertTrue(state["playing"])
+            self.assertEqual(state["artwork"], "")
+            manager.get_current_session.return_value = None
+            self.assertEqual((await provider.media_state())["artwork"], "")
 
 
 class WindowsDesktopTests(unittest.TestCase):
+    def test_artwork_is_bounded_jpeg_and_invalid_images_are_empty(self):
+        from PIL import Image
+        raw = io.BytesIO()
+        Image.new("RGBA", (1000, 800), (40, 80, 120, 180)).save(raw, "PNG")
+        uri = normalize_artwork(raw.getvalue())
+        self.assertTrue(uri.startswith("data:image/jpeg;base64,"))
+        image = Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1])))
+        self.assertEqual(image.size, (512, 410))
+        self.assertEqual(normalize_artwork(b"invalid"), "")
+        self.assertEqual(normalize_artwork(b"x" * (5 * 1024 * 1024 + 1)), "")
+
     def test_media_timeline_uses_relative_and_bounded_seconds(self):
         timeline = SimpleNamespace(start_time=timedelta(seconds=10), end_time=timedelta(seconds=190), position=timedelta(seconds=70))
         self.assertEqual(media_timeline(timeline), {"position_seconds": 60, "duration_seconds": 180})

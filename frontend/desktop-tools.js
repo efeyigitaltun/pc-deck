@@ -44,8 +44,14 @@
     let clipRevision = 0;
     let clipSession = null;
     let clipBusy = false;
+    let failedArtwork = "";
     const volume = $("#desktop-volume");
     const clipText = $("#clipboard-text");
+    $("#media-artwork-image").addEventListener("error", () => {
+      failedArtwork = $("#media-artwork-image").src;
+      $("#media-artwork-image").hidden = true;
+      $("#media-artwork").dataset.hasArtwork = "false";
+    });
 
     const current = (context, version) => version === epoch && context.generation === deps.context().generation && context.baseUrl === deps.context().baseUrl;
     function renderAudio(audio) {
@@ -63,6 +69,18 @@
     }
 
     function renderMedia(media) {
+      const image = $("#media-artwork-image");
+      const artwork = typeof media?.artwork === "string" && media.artwork.length <= 350000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(media.artwork) ? media.artwork : "";
+      const visibleArtwork = artwork && artwork !== failedArtwork;
+      if (!artwork) failedArtwork = "";
+      if (visibleArtwork) {
+        if (image.src !== artwork) image.src = artwork;
+        image.hidden = false;
+      } else {
+        image.hidden = true;
+        image.removeAttribute("src");
+      }
+      $("#media-artwork").dataset.hasArtwork = String(Boolean(visibleArtwork));
       $("#desktop-media-title").textContent = media?.available ? media.title || "Çalan medya yok" : media?.message || "Medya bilgisi bekleniyor";
       $("#desktop-media-artist").textContent = media?.available ? media.artist || "Windows medya oturumu" : "Medya tuşları bağlantı varken kullanılabilir";
       $("#desktop-play-label").textContent = media?.playing ? "Duraklat" : "Oynat";

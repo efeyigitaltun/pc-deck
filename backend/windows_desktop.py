@@ -1,7 +1,10 @@
 """Windows Core Audio, SMTC, foreground executable and explicit Unicode clipboard."""
 from __future__ import annotations
 
+import asyncio
+import base64
 import ctypes
+import io
 import math
 import ntpath
 import sys
@@ -10,6 +13,40 @@ from contextlib import contextmanager
 from ctypes import wintypes
 
 from .desktop_services import MAX_CLIPBOARD_CHARS, DesktopError
+
+
+def normalize_artwork(raw):
+    """Reduce untrusted media thumbnails to a bounded, metadata-free JPEG."""
+    from PIL import Image, UnidentifiedImageError
+
+    if not raw or len(raw) > 5 * 1024 * 1024:
+        return ""
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.width * image.height > 16_000_000:
+                return ""
+            image.thumbnail((512, 512))
+            output = io.BytesIO()
+            image.convert("RGB").save(output, "JPEG", quality=80)
+            data = output.getvalue()
+            if len(data) > 256 * 1024:
+                return ""
+            return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+    except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
+        return ""
+
+
+async def read_media_artwork(thumbnail):
+    if thumbnail is None:
+        return ""
+    from winrt.windows.storage.streams import Buffer, InputStreamOptions
+
+    with await thumbnail.open_read_async() as stream:
+        size = stream.size
+        if not 0 < size <= 5 * 1024 * 1024:
+            return ""
+        buffer = await stream.read_async(Buffer(size), size, InputStreamOptions.NONE)
+        return await asyncio.to_thread(normalize_artwork, bytes(buffer))
 
 
 def media_timeline(timeline):
@@ -25,6 +62,11 @@ def media_timeline(timeline):
 
 
 class WindowsDesktop:
+    def __init__(self):
+        self._artwork_key = None
+        self._artwork_value = ""
+        self._artwork_at = 0.0
+
     @staticmethod
     def require_windows():
         if sys.platform != "win32":
@@ -70,18 +112,30 @@ class WindowsDesktop:
         manager = await GlobalSystemMediaTransportControlsSessionManager.request_async()
         session = manager.get_current_session()
         if session is None:
-            return {"available": True, "title": "", "artist": "", "playing": False}
+            self._artwork_key = None
+            self._artwork_value = ""
+            return {"available": True, "title": "", "artist": "", "playing": False, "artwork": ""}
         properties = await session.try_get_media_properties_async()
         playback = session.get_playback_info()
         try:
             timeline = media_timeline(session.get_timeline_properties())
         except (OSError, RuntimeError, AttributeError):
             timeline = media_timeline(None)
+        key = (session.source_app_user_model_id, properties.title, properties.artist, properties.album_title) if properties else None
+        if key != self._artwork_key or time.monotonic() - self._artwork_at > 15:
+            self._artwork_value = ""
+            try:
+                self._artwork_value = await asyncio.wait_for(read_media_artwork(properties.thumbnail if properties else None), timeout=0.6)
+            except (TimeoutError, OSError, RuntimeError, ValueError, AttributeError):
+                pass  # Missing artwork must not hide playback metadata.
+            self._artwork_key = key
+            self._artwork_at = time.monotonic()
         return {
             "available": True,
             "title": str(properties.title or "")[:256] if properties else "",
             "artist": str(properties.artist or "")[:256] if properties else "",
             "playing": int(playback.playback_status) == 4,
+            "artwork": self._artwork_value,
             **timeline,
         }
 

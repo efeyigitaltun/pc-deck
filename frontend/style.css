@@ -861,6 +861,55 @@ input[type="file"]::file-selector-button { min-height: 44px; margin-right: 10px;
 .media-track { display: flex; align-items: center; gap: 16px; }
 .media-artwork { display: grid; width: 86px; height: 90px; flex: 0 0 86px; place-items: center; border: 1px solid #ffc3a851; border-radius: 15px; color: #ffe9d7; background: radial-gradient(ellipse at 15% 5%, #ffb35c, transparent 65%), linear-gradient(145deg, #ed674e, #9b3557); box-shadow: 0 8px 22px #1b0e304d, inset 0 1px #ffffff38; }
 .media-artwork svg { width: 74px; height: 74px; }
+.media-artwork { position: relative; overflow: hidden; width: 112px; height: 112px; flex-basis: 112px; border-radius: 18px; }
+.media-artwork img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.media-artwork img[hidden] { display: none; }
+.media-artwork[data-has-artwork="true"] svg { visibility: hidden; }
+.media-heading-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 480px) {
+ .media-page-heading { flex-wrap: wrap; }
+ .media-heading-actions { width: 100%; justify-content: space-between; }
+}
+#media-fullscreen-toggle { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 9px 12px; border: 1px solid #bec8e333; border-radius: 13px; color: #e4d9f1; background: #9f80c51a; cursor: pointer; font: inherit; font-size: 11px; }
+#media-fullscreen-toggle span { font-size: 23px; line-height: 1; }
+#media-fullscreen-exit { position: absolute; z-index: 5; right: max(14px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); min-width: 44px; min-height: 44px; padding: 9px 14px; border: 1px solid #d8d7f044; border-radius: 14px; color: #f6eaf3; background: #1b1e30e6; cursor: pointer; }
+.media-player-card { isolation: isolate; }
+.media-player-card::before { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none; border-radius: inherit; background: radial-gradient(ellipse at 90% 5%, #dc7ead22, transparent 60%); }
+.media-panel:fullscreen, .media-panel.is-fullscreen { position: fixed; inset: 0; z-index: 100; width: 100%; height: 100dvh; margin: 0; padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); overflow: auto; background: radial-gradient(ellipse at 35% 0, #46304d88, transparent 70%), #0c121e; }
+.app-shell.is-media-fullscreen > .app-header, .app-shell.is-media-fullscreen > .connection-bar, .app-shell.is-media-fullscreen > .bottom-nav, .app-shell.is-media-fullscreen > #timer-pill { display: none; }
+.app-shell.is-media-fullscreen > .main-content { max-width: none; margin: 0; padding: 0; }
+.media-panel.is-fullscreen .media-page-heading { min-height: 48px; padding: 0 190px 10px 4px; }
+.media-panel.is-fullscreen .media-page-heading h2 { font-size: 18px; }
+.media-panel.is-fullscreen .media-heading-actions, .media-panel.is-fullscreen .media-page-heading .eyebrow { display: none; }
+.media-panel.is-fullscreen .media-dashboard { height: calc(100% - 48px); min-height: 250px; grid-template-columns: minmax(0, 1fr) minmax(160px, .3fr); gap: 12px; padding: 0; }
+.media-panel.is-fullscreen .media-clock-card, .media-panel.is-fullscreen .media-info-card, .media-panel.is-fullscreen .media-action-card { display: none; }
+.media-panel.is-fullscreen .media-player-card { grid-column: 1; grid-row: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; padding: clamp(14px, 2vw, 28px); }
+.media-panel.is-fullscreen .media-track { min-height: 0; }
+.media-panel.is-fullscreen .media-artwork { width: clamp(110px, 23vw, 320px); height: min(100%, 42vw); aspect-ratio: 1; flex-basis: clamp(110px, 23vw, 320px); max-height: 100%; border-radius: 20px; }
+.media-panel.is-fullscreen #desktop-media-title { font-size: clamp(20px, 3.4vw, 42px); -webkit-line-clamp: 3; }
+.media-panel.is-fullscreen #desktop-media-artist { font-size: clamp(11px, 1.5vw, 17px); }
+.media-panel.is-fullscreen .media-volume-card { grid-column: 2; grid-row: 1; min-height: 0; justify-content: space-between; padding: 18px 14px; }
+.media-panel.is-fullscreen .media-volume-ring { width: min(132px, 18vw); height: auto; aspect-ratio: 1; margin: 0 auto 8px; }
+.media-panel.is-fullscreen .media-timeline { margin: 12px 0; }
+.media-panel.is-fullscreen .media-card-caption { margin-bottom: 10px; }
+@media (orientation: portrait) {
+ .media-panel.is-fullscreen .media-dashboard { height: auto; grid-template-columns: 1fr; }
+ .media-panel.is-fullscreen .media-player-card { min-height: 320px; }
+ .media-panel.is-fullscreen .media-volume-card { grid-column: 1; grid-row: 2; min-height: 250px; }
+ .media-panel.is-fullscreen .media-artwork { width: 35vw; height: 35vw; flex-basis: 35vw; }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+ .media-panel.is-fullscreen .media-page-heading { min-height: 38px; padding-bottom: 6px; }
+ .media-panel.is-fullscreen .media-dashboard { height: calc(100% - 38px); min-height: 240px; }
+ .media-panel.is-fullscreen .media-player-card { grid-template-columns: minmax(100px, .8fr) minmax(0, 1fr); column-gap: 20px; }
+ .media-panel.is-fullscreen .media-player-card > .media-card-caption { grid-column: 1 / -1; }
+ .media-panel.is-fullscreen .media-track { display: contents; }
+ .media-panel.is-fullscreen .media-artwork { grid-column: 1; grid-row: 2 / 5; width: 100%; height: auto; max-height: 100%; aspect-ratio: 1; align-self: center; }
+ .media-panel.is-fullscreen .media-track-copy { grid-column: 2; grid-row: 2; align-self: center; }
+ .media-panel.is-fullscreen .media-timeline { grid-column: 2; grid-row: 3; }
+ .media-panel.is-fullscreen .desktop-media-controls { grid-column: 2; grid-row: 4; gap: 14px; }
+ .media-panel.is-fullscreen .media-volume-ring { width: 100px; }
+}
 .media-track-copy { display: grid; min-width: 0; gap: 7px; }
 #desktop-media-title { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: #fff1ef; font-size: clamp(18px, 3vw, 25px); font-weight: 650; line-height: 1.2; letter-spacing: -.03em; }
 #desktop-media-artist { overflow: hidden; color: #dfc4d0; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }

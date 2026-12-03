@@ -144,10 +144,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('document.addEventListener("click"', self.js)
         self.assertIn('type: "deck_action"', self.js)
         self.assertIn("button_id", self.js)
-        self.assertIn('href="/style.css?v=31"', self.html)
-        self.assertIn('src="/app.js?v=31"', self.html)
-        self.assertIn("pc-kontrol-shell-v31", self.service_worker)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=31")', self.js)
+        self.assertIn('href="/style.css?v=32"', self.html)
+        self.assertIn('src="/app.js?v=32"', self.html)
+        self.assertIn("pc-kontrol-shell-v32", self.service_worker)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=32")', self.js)
         self.assertNotIn("<</div>p class=", self.html)
 
     def test_email_settings_mobile_and_v27_contract(self) -> None:
@@ -177,10 +177,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("authHeaders(true)", self.js)
 
         self.assertIn("e-posta ayarları kaydedildi", self.js.casefold())
-        self.assertIn('href="/style.css?v=31"', self.html)
-        self.assertIn('src="/app.js?v=31"', self.html)
-        self.assertIn('navigator.serviceWorker.register("/sw.js?v=31")', self.js)
-        self.assertIn("pc-kontrol-shell-v31", self.service_worker)
+        self.assertIn('href="/style.css?v=32"', self.html)
+        self.assertIn('src="/app.js?v=32"', self.html)
+        self.assertIn('navigator.serviceWorker.register("/sw.js?v=32")', self.js)
+        self.assertIn("pc-kontrol-shell-v32", self.service_worker)
 
     def test_email_pairing_and_bounded_profile_recovery_contract(self) -> None:
         self.assertIn('id="email-code-send"', self.html)
@@ -245,7 +245,7 @@ class FrontendContractTests(unittest.TestCase):
         for logo in ("discord", "steam", "epic", "spotify", "youtube", "opera", "whatsapp"):
             with self.subTest(logo=logo):
                 self.assertIn(f"{logo}:", self.js)
-        self.assertIn('register("/sw.js?v=31")', self.js)
+        self.assertIn('register("/sw.js?v=32")', self.js)
 
     def test_touchpad_controls_route_fixed_input_protocol(self) -> None:
         ids = {
@@ -282,7 +282,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("gesture.travelDistance > 6", pointer_move)
         disconnect_reset = self.js.split("function resetInputUiAfterDisconnect() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("state.keyboardComposing = false", disconnect_reset)
-        self.assertIn('register("/sw.js?v=31")', self.js)
+        self.assertIn('register("/sw.js?v=32")', self.js)
 
     def test_live_screen_uses_authenticated_separate_binary_channel(self) -> None:
         ids = {
@@ -331,10 +331,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('JSON.stringify({ enabled })', self.js)
         self.assertIn("function renderVirtualDisplayStatus(status)", self.js)
         self.assertIn(".screen-virtual-display-button", self.css)
-        self.assertIn('register("/sw.js?v=31")', self.js)
-        self.assertIn("pc-kontrol-shell-v31", self.service_worker)
-        self.assertIn('"/style.css?v=31"', self.service_worker)
-        self.assertIn('"/app.js?v=31"', self.service_worker)
+        self.assertIn('register("/sw.js?v=32")', self.js)
+        self.assertIn("pc-kontrol-shell-v32", self.service_worker)
+        self.assertIn('"/style.css?v=32"', self.service_worker)
+        self.assertIn('"/app.js?v=32"', self.service_worker)
 
     def test_virtual_display_open_routes_to_added_monitor_and_close_waits_for_primary(self) -> None:
         self.assertIn('"3. Ekranı Kapat" : "3. Ekranı Aç"', self.js)
@@ -736,25 +736,25 @@ class FrontendContractTests(unittest.TestCase):
         self.assertTrue((ROOT / ".github" / "workflows" / "build-apk.yml").is_file())
         self.assertTrue((mobile_root / "package-lock.json").is_file())
 
-    def test_bottom_navigation_has_three_equal_tabs_at_393px(self) -> None:
+    def test_bottom_navigation_has_four_equal_tabs_at_393px(self) -> None:
         tabs = [
             attrs.get("data-tab")
             for tag, attrs in self.parser.elements
             if tag == "button" and attrs.get("role") == "tab"
         ]
-        self.assertEqual(tabs, ["deck", "touchpad", "live"])
+        self.assertEqual(tabs, ["deck", "media", "touchpad", "live"])
         self.assertNotIn('id="tab-side"', self.html)
         self.assertNotIn('id="panel-side"', self.html)
         self.assertNotIn("Sonraki fazda", self.html)
         self.assertIn('id="screen-side-mode"', self.html)
 
         nav_rule = self.css.split(".bottom-nav {", 1)[1].split("}", 1)[0]
-        self.assertIn("grid-template-columns: repeat(3, 1fr)", nav_rule)
+        self.assertIn("grid-template-columns: repeat(4, 1fr)", nav_rule)
         self.assertIn("gap: 2px", nav_rule)
         self.assertIn("padding: 7px 9px", nav_rule)
         self.assertIn("* { box-sizing: border-box; }", self.css)
-        available_width = 393 - 2 * 9 - 2 * 2
-        self.assertAlmostEqual(available_width / 3, 123.67, places=2)
+        available_width = 393 - 2 * 9 - 3 * 2
+        self.assertAlmostEqual(available_width / 4, 92.25, places=2)
         self.assertIn("screenSideModeToggle.addEventListener", self.js)
 
     def test_deck_footer_is_inside_a_scroll_container_with_bottom_clearance(self) -> None:

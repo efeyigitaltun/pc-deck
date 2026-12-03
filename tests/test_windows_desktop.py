@@ -3,13 +3,25 @@ from __future__ import annotations
 import ctypes
 import unittest
 from contextlib import contextmanager
+from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from backend.desktop_services import DesktopError
-from backend.windows_desktop import WindowsDesktop
+from backend.windows_desktop import WindowsDesktop, media_timeline
 
 
 class WindowsDesktopTests(unittest.TestCase):
+    def test_media_timeline_uses_relative_and_bounded_seconds(self):
+        timeline = SimpleNamespace(start_time=timedelta(seconds=10), end_time=timedelta(seconds=190), position=timedelta(seconds=70))
+        self.assertEqual(media_timeline(timeline), {"position_seconds": 60, "duration_seconds": 180})
+        timeline.position = timedelta(seconds=300)
+        self.assertEqual(media_timeline(timeline)["position_seconds"], 180)
+        timeline.position = timedelta(seconds=-20)
+        self.assertEqual(media_timeline(timeline)["position_seconds"], 0)
+        timeline.end_time = timedelta(seconds=2)
+        self.assertEqual(media_timeline(timeline), {"position_seconds": 0, "duration_seconds": 0})
+        self.assertEqual(media_timeline(None), {"position_seconds": 0, "duration_seconds": 0})
     def test_audio_slider_does_not_change_mute_unless_requested(self):
         endpoint = Mock()
         endpoint.GetMasterVolumeLevelScalar.return_value = 0.6

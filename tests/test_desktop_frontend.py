@@ -9,6 +9,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DesktopFrontendTests(unittest.TestCase):
+    def test_media_is_a_separate_dashboard_with_unique_controls(self):
+        html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+        media = html.split('id="panel-media"', 1)[1].split('id="panel-touchpad"', 1)[0]
+        for name in ("media-clock", "media-date", "media-volume-ring", "desktop-media-title", "desktop-volume", "media-active-app", "media-progress", "clipboard-open", "smart-profile-open"):
+            self.assertIn(f'id="{name}"', media)
+            self.assertEqual(html.count(f'id="{name}"'), 1)
+        self.assertIn('id="tab-media"', html)
+        self.assertIn('id="deck-media-open"', html)
+        js = (ROOT / "frontend/app.js").read_text(encoding="utf-8")
+        self.assertIn('!deckPanel.hidden || !document.querySelector("#panel-media").hidden', js)
     def test_desktop_module_behavior(self):
         node = shutil.which("node")
         if node is None:
@@ -21,9 +31,9 @@ class DesktopFrontendTests(unittest.TestCase):
         sw = (ROOT / "frontend/sw.js").read_text(encoding="utf-8")
         bridge = (ROOT / "mobile/src/capacitor-bridge.js").read_text(encoding="utf-8")
         native = (ROOT / "mobile/android/app/src/main/java/com/pcdeck/kontrol/PcDeckNativePlugin.java").read_text(encoding="utf-8")
-        self.assertIn('/desktop-tools.js?v=31', html)
-        self.assertIn('/desktop-tools.js?v=31', sw)
-        self.assertLess(html.index('/desktop-tools.js?v=31'), html.index('/app.js?v=31'))
+        self.assertIn('/desktop-tools.js?v=32', html)
+        self.assertIn('/desktop-tools.js?v=32', sw)
+        self.assertLess(html.index('/desktop-tools.js?v=32'), html.index('/app.js?v=32'))
         self.assertIn("PcDeckNative.readClipboard()", bridge)
         self.assertIn("PcDeckNative.writeClipboard(options)", bridge)
         self.assertIn("getPrimaryClip()", native)

@@ -9,7 +9,7 @@ function harness() {
     if (nodes.has(id)) return nodes.get(id);
     const listeners = new Map();
     const result = {
-      value: "", textContent: "", disabled: false, checked: false, open: false, dataset: {}, children: [],
+      value: "", textContent: "", disabled: false, checked: false, open: false, dataset: {}, style: { setProperty() {} }, children: [],
       addEventListener: (name, callback) => listeners.set(name, callback),
       emit: async (name) => listeners.get(name)?.({ target: result }),
       setAttribute() {}, replaceChildren() { this.children = []; },
@@ -23,7 +23,7 @@ function harness() {
   const requests = [];
   const selected = [];
   const state = {
-    generation: 1, baseUrl: "http://pc-one:8000", connected: true, visibleDeck: true, busy: false,
+    generation: 1, baseUrl: "http://pc-one:8000", connected: true, visibleTools: true, busy: false,
     pages: [{ id: "general", name: "Genel" }, { id: "coding", name: "Kodlama" }], activePage: "general",
   };
   const data = { audio: { available: true, volume: 42, muted: false }, media: { available: true, title: "Song", artist: "Artist", playing: true }, foreground: "code.exe" };
@@ -67,7 +67,23 @@ const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve()
   await h.tools.start();
   assert.deepEqual(h.selected, ["coding"]);
   assert.equal(h.node("#desktop-volume").value, "42");
-  assert.equal(h.node("#desktop-play").textContent, "Duraklat");
+  assert.equal(h.node("#desktop-play-label").textContent, "Duraklat");
+  assert.equal(h.node("#media-duration").textContent, "—:—");
+  h.data.media.duration_seconds = 245;
+  h.data.media.position_seconds = 125;
+  await h.tools.start();
+  assert.equal(h.node("#media-elapsed").textContent, "02:05");
+  assert.equal(h.node("#media-duration").textContent, "04:05");
+  assert.equal(h.node("#media-progress").value, 125);
+  assert.equal(h.node("#media-progress").max, 245);
+  assert.equal(h.api.formatMediaTime(3661), "1:01:01");
+  assert.equal(h.api.formatMediaTime(-1), "—:—");
+  assert.equal(h.api.formatMediaTime(NaN), "—:—");
+  const requestCount = h.requests.length;
+  h.state.visibleTools = false;
+  await h.tools.start();
+  assert.equal(h.requests.length, requestCount, "background panels must not poll desktop state");
+  h.state.visibleTools = true;
   assert.equal(h.requests.some((item) => item.path === "/api/clipboard"), false, "polling must never touch clipboard");
   assert.equal(h.deviceReads(), 0);
   h.state.busy = true;

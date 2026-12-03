@@ -4139,6 +4139,7 @@ function activateTab(selectedTab) {
     tab.tabIndex = selected ? 0 : -1;
     document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
   }
+  void desktopTools.start();
   if (enteringLive) {
     setScreenControlEnabled(false);
     resetScreenZoom();
@@ -4149,11 +4150,13 @@ function activateTab(selectedTab) {
   }
 }
 
+document.querySelector("#deck-media-open").addEventListener("click", () => activateTab(document.querySelector("#tab-media")));
+
 const desktopTools = window.PcDeckDesktopTools.create({
   context: () => ({
     generation: state.profileGeneration, baseUrl: state.pcBaseUrl,
     connected: Boolean(state.appActive && state.socket?.readyState === WebSocket.OPEN),
-    visibleDeck: document.visibilityState === "visible" && !deckPanel.hidden,
+    visibleTools: document.visibilityState === "visible" && (!deckPanel.hidden || !document.querySelector("#panel-media").hidden),
     pages: state.deckPages, activePage: state.activeDeckPage,
     busy: !state.deckLoaded || state.deckEditing || state.deckSaving || Boolean(deckDrag) || Boolean(document.querySelector("dialog[open]")),
   }),
@@ -4184,7 +4187,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=31").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=32").catch(() => {});
   }
 
   const mode = state.connectionMode;

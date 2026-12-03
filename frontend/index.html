@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="PC Kontrol">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/style.css?v=31">
+    <link rel="stylesheet" href="/style.css?v=32">
     <title>PC Kontrol Merkezi</title>
   </head>
   <body>
@@ -134,12 +134,7 @@
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
               <span>Yatay Tam Ekran</span>
             </button>
-            <section class="desktop-tools" aria-label="PC medya ve hızlı araçlar">
-              <div class="desktop-now-playing"><strong id="desktop-media-title" aria-live="polite">Medya bilgisi bekleniyor</strong><span id="desktop-media-artist">Windows medya oturumu</span></div>
-              <div class="desktop-media-controls" role="group" aria-label="PC medya kontrolleri"><button type="button" data-desktop-media="previous" aria-label="Önceki parça">⏮</button><button id="desktop-play" type="button" data-desktop-media="play_pause">Oynat</button><button type="button" data-desktop-media="next" aria-label="Sonraki parça">⏭</button></div>
-              <div class="desktop-audio"><button id="desktop-mute" type="button" aria-pressed="false" disabled>Sessize al</button><label for="desktop-volume" class="sr-only">PC ses seviyesi</label><input id="desktop-volume" type="range" min="0" max="100" step="1" value="0" disabled><output id="desktop-volume-value" for="desktop-volume">—</output><span id="desktop-audio-status" role="status">Ses bağlantısı bekleniyor</span></div>
-              <div class="desktop-quick-actions"><button id="smart-profile-open" class="secondary-button" type="button">Akıllı sayfalar</button><span id="smart-profile-state">Otomatik sayfa kapalı</span><button id="clipboard-open" class="secondary-button" type="button">Pano paylaş</button></div>
-            </section>
+            <button id="deck-media-open" class="deck-media-shortcut" type="button"><span aria-hidden="true">♫</span> Medya ve hızlı araçlar <span aria-hidden="true">↗</span></button>
             <div class="deck-page-toolbar">
               <div id="deck-pages" class="deck-pages" role="group" aria-label="Deck sayfaları"></div>
               <button id="deck-page-add" class="page-tool" type="button" aria-label="Yeni Deck sayfası ekle">+ Sayfa</button>
@@ -163,6 +158,24 @@
             </div>
             <div class="deck-foot"><span class="deck-screw" aria-hidden="true"></span><span>PC KONTROL · CONTROL DECK</span><span class="deck-screw" aria-hidden="true"></span></div>
           </section>
+        </section>
+
+        <section id="panel-media" class="tab-panel media-panel" role="tabpanel" aria-labelledby="tab-media" hidden>
+          <div class="media-page-heading"><div><p class="eyebrow">KONTROL PANELİ</p><h2>Medya merkezi</h2></div><span id="media-live-badge" class="media-live-badge">BAĞLANTI BEKLENİYOR</span></div>
+          <div class="media-dashboard">
+            <section class="media-card media-clock-card" aria-label="Saat ve tarih"><p class="media-card-caption"><span class="media-status-dot" aria-hidden="true"></span> ŞİMDİ</p><time id="media-clock" class="media-clock">—:—</time><p id="media-date" class="media-date">Tarih yükleniyor</p><div class="media-clock-footer"><span>RİTMİNİ BUL.</span><span aria-hidden="true">✳</span></div></section>
+            <section class="media-card media-player-card" aria-label="Medya oynatıcı">
+              <p class="media-card-caption">ŞU AN ÇALAN <span class="media-player-mark" aria-hidden="true">♫</span></p>
+              <div class="media-track"><div class="media-artwork" aria-hidden="true"><svg viewBox="0 0 80 80" fill="none"><circle cx="40" cy="40" r="30" stroke="currentColor" opacity=".22"/><circle cx="40" cy="40" r="21" stroke="currentColor" opacity=".35"/><path d="M48 23v27a8 8 0 11-5-7V27l17-4v22a8 8 0 11-5-7V20l-12 3" fill="currentColor"/></svg></div><div class="media-track-copy"><strong id="desktop-media-title" aria-live="polite">Müzik için yer aç</strong><span id="desktop-media-artist">PC'de bir parça açtığında burada görünür.</span><span id="media-playback-state" class="media-playback-state">BEKLENİYOR</span></div></div>
+              <div class="media-timeline"><progress id="media-progress" max="1" value="0" aria-label="Parça ilerlemesi"></progress><div><span id="media-elapsed">—:—</span><span id="media-duration">—:—</span></div></div>
+              <div class="desktop-media-controls" role="group" aria-label="PC medya kontrolleri"><button type="button" data-desktop-media="previous" aria-label="Önceki parça"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h3v14H5zm14 0v14L9 12z"/></svg></button><button id="desktop-play" type="button" data-desktop-media="play_pause"><svg class="media-play-symbol" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg><svg class="media-pause-symbol" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg><span id="desktop-play-label" class="sr-only">Oynat</span></button><button type="button" data-desktop-media="next" aria-label="Sonraki parça"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h3v14h-3zM5 5l10 7-10 7z"/></svg></button></div>
+            </section>
+            <section class="media-card media-volume-card" aria-label="PC ses kontrolü"><p class="media-card-caption">ANA SES</p><div id="media-volume-ring" class="media-volume-ring"><div><output id="desktop-volume-value" for="desktop-volume">—</output><span>SES SEVİYESİ</span></div></div><span id="desktop-audio-status" role="status">Ses bağlantısı bekleniyor</span><label for="desktop-volume" class="sr-only">PC ses seviyesi</label><input id="desktop-volume" type="range" min="0" max="100" step="1" value="0" disabled><button id="desktop-mute" type="button" aria-pressed="false" disabled>Sessize al</button></section>
+            <section class="media-card media-info-card"><p class="media-card-caption">AKTİF UYGULAMA</p><strong id="media-active-app">—</strong><span>PC'deki ön plan uygulaması</span><span class="media-app-tag">ÖN PLAN</span></section>
+            <section class="media-card media-info-card"><p class="media-card-caption">BAĞLANTI</p><strong id="media-connection-label">Bekleniyor</strong><span>Bilgisayar kontrol kanalı</span><div class="media-connection-line" aria-hidden="true"></div></section>
+            <section class="media-card media-action-card"><p class="media-card-caption">AKILLI GEÇİŞ</p><strong>İşine ayak uydursun.</strong><span id="smart-profile-state">Otomatik sayfa kapalı</span><button id="smart-profile-open" type="button">Akıllı sayfalar <span aria-hidden="true">↗</span></button></section>
+            <section class="media-card media-action-card"><p class="media-card-caption">HIZLI PAYLAŞIM</p><strong>Metnin yanında.</strong><span>PC ↔ cihaz · yalnız isteğinle</span><button id="clipboard-open" type="button">Pano paylaş <span aria-hidden="true">↗</span></button></section>
+          </div>
         </section>
 
         <section id="panel-touchpad" class="tab-panel touchpad-panel" role="tabpanel" aria-labelledby="tab-touchpad" hidden>
@@ -401,12 +414,13 @@
 
       <nav class="bottom-nav" role="tablist" aria-label="Kontrol bölümleri">
         <button id="tab-deck" class="nav-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-deck" data-tab="deck"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="4" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="4" y="14" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="14" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.7"/></svg><span>Deck</span></button>
+        <button id="tab-media" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-media" data-tab="media" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 17V5l12-2v12M9 8l12-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><ellipse cx="5.5" cy="18" rx="3.5" ry="3" stroke="currentColor" stroke-width="1.7"/><ellipse cx="17.5" cy="16" rx="3.5" ry="3" stroke="currentColor" stroke-width="1.7"/></svg><span>Medya</span></button>
         <button id="tab-touchpad" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-touchpad" data-tab="touchpad" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="3.5" stroke="currentColor" stroke-width="1.7"/><path d="M6 9h12M12 2.5V9" stroke="currentColor" stroke-width="1.7"/></svg><span>Touchpad</span></button>
         <button id="tab-live" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-live" data-tab="live" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="19" height="14" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M8 21h8m-4-3v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Canlı Ekran</span></button>
       </nav>
     </div>
 
-    <script src="/desktop-tools.js?v=31" defer></script>
-    <script src="/app.js?v=31" defer></script>
+    <script src="/desktop-tools.js?v=32" defer></script>
+    <script src="/app.js?v=32" defer></script>
   </body>
 </html>

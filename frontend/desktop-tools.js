@@ -14,6 +14,15 @@
     return text;
   }
 
+  function formatMediaTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "—:—";
+    const total = Math.floor(seconds);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor(total / 60) % 60;
+    const tail = `${String(minutes).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+    return hours ? `${hours}:${tail}` : tail;
+  }
+
   function create(deps) {
     const $ = (id) => document.querySelector(id);
     let snapshot = null;
@@ -47,7 +56,8 @@
       $("#desktop-mute").textContent = audio?.muted ? "Sesi aç" : "Sessize al";
       if (!editingVolume) {
         volume.value = available ? String(audio.volume) : "0";
-        $("#desktop-volume-value").textContent = available ? `%${audio.volume}` : "—";
+        $("#desktop-volume-value").textContent = available ? `${audio.volume}%` : "—";
+        $("#media-volume-ring").style.setProperty("--volume-level", available ? String(Math.max(0, Math.min(100, Number(audio.volume) || 0))) : "0");
       }
       $("#desktop-audio-status").textContent = available ? (audio.muted ? "Sessiz" : "PC sesi") : audio?.message || "Ses bağlantısı bekleniyor";
     }
@@ -55,7 +65,17 @@
     function renderMedia(media) {
       $("#desktop-media-title").textContent = media?.available ? media.title || "Çalan medya yok" : media?.message || "Medya bilgisi bekleniyor";
       $("#desktop-media-artist").textContent = media?.available ? media.artist || "Windows medya oturumu" : "Medya tuşları bağlantı varken kullanılabilir";
-      $("#desktop-play").textContent = media?.playing ? "Duraklat" : "Oynat";
+      $("#desktop-play-label").textContent = media?.playing ? "Duraklat" : "Oynat";
+      $("#desktop-play").dataset.playing = String(Boolean(media?.playing));
+      $("#media-playback-state").textContent = media?.title ? (media.playing ? "ÇALIYOR" : "DURAKLATILDI") : "MEDYA YOK";
+      const duration = Number(media?.duration_seconds);
+      const knownDuration = Number.isFinite(duration) && duration > 0;
+      const position = knownDuration ? Math.min(duration, Math.max(0, Number(media?.position_seconds) || 0)) : 0;
+      $("#media-progress").max = knownDuration ? duration : 1;
+      $("#media-progress").value = position;
+      $("#media-progress").setAttribute("aria-label", knownDuration ? "Parça ilerlemesi" : "Parça süresi bilgisi yok");
+      $("#media-elapsed").textContent = knownDuration ? formatMediaTime(position) : "—:—";
+      $("#media-duration").textContent = knownDuration ? formatMediaTime(duration) : "—:—";
       for (const node of document.querySelectorAll("[data-desktop-media]")) node.disabled = !deps.context().connected;
     }
 
@@ -74,7 +94,13 @@
       if (polling) return;
       const context = deps.context();
       const version = epoch;
-      if (!context.connected || !context.visibleDeck) {
+      const now = new Date();
+      $("#media-clock").textContent = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(now);
+      $("#media-date").textContent = new Intl.DateTimeFormat("tr-TR", { weekday: "long", day: "numeric", month: "long" }).format(now);
+      $("#media-live-badge").textContent = context.connected ? "● CANLI BAĞLANTI" : "BAĞLANTI YOK";
+      $("#media-live-badge").dataset.connected = String(context.connected);
+      $("#media-connection-label").textContent = context.connected ? "Bağlı" : "Bağlantı yok";
+      if (!context.connected || !context.visibleTools) {
         if (!context.connected) { renderAudio(null); renderMedia(null); }
         timer = window.setTimeout(poll, 1500);
         return;
@@ -89,6 +115,7 @@
         if (revision === audioRevision && !audioBusy) renderAudio(data.audio);
         renderMedia(data.media);
         $("#smart-current-app").textContent = data.foreground || "Ön plandaki uygulama okunamıyor";
+        $("#media-active-app").textContent = data.foreground || "Uygulama bilgisi yok";
         if (!smart || Date.now() - smartLoadedAt > 15000) {
           try { await loadSmart(context, version); } catch { /* Retry on the next refresh; keep last known configuration. */ }
         }
@@ -136,7 +163,8 @@
 
     volume.addEventListener("input", () => {
       editingVolume = true;
-      $("#desktop-volume-value").textContent = `%${volume.value}`;
+      $("#desktop-volume-value").textContent = `${volume.value}%`;
+      $("#media-volume-ring").style.setProperty("--volume-level", String(Number(volume.value)));
     });
     volume.addEventListener("change", () => {
       const next = Number(volume.value);
@@ -318,6 +346,10 @@
         smartSession = null;
         $("#smart-profile-save").disabled = false;
         $("#smart-profile-state").textContent = "Otomatik sayfa kapalı";
+        $("#media-active-app").textContent = "—";
+        $("#media-connection-label").textContent = "Bağlantı yok";
+        $("#media-live-badge").textContent = "BAĞLANTI YOK";
+        $("#media-live-badge").dataset.connected = "false";
         clearClipboard();
         deps.closeDialog($("#clipboard-dialog"));
         deps.closeDialog($("#smart-profile-dialog"));
@@ -327,5 +359,5 @@
     };
   }
 
-  window.PcDeckDesktopTools = { create, chooseSmartPage, validClipboard };
+  window.PcDeckDesktopTools = { create, chooseSmartPage, validClipboard, formatMediaTime };
 })();

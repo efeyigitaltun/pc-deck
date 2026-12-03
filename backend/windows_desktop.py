@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import math
 import ntpath
 import sys
 import time
@@ -9,6 +10,18 @@ from contextlib import contextmanager
 from ctypes import wintypes
 
 from .desktop_services import MAX_CLIPBOARD_CHARS, DesktopError
+
+
+def media_timeline(timeline):
+    empty = {"position_seconds": 0, "duration_seconds": 0}
+    try:
+        duration = (timeline.end_time - timeline.start_time).total_seconds()
+        position = (timeline.position - timeline.start_time).total_seconds()
+        if not math.isfinite(duration) or not math.isfinite(position) or duration <= 0:
+            return empty
+        return {"position_seconds": max(0, min(duration, position)), "duration_seconds": duration}
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return empty
 
 
 class WindowsDesktop:
@@ -60,11 +73,16 @@ class WindowsDesktop:
             return {"available": True, "title": "", "artist": "", "playing": False}
         properties = await session.try_get_media_properties_async()
         playback = session.get_playback_info()
+        try:
+            timeline = media_timeline(session.get_timeline_properties())
+        except (OSError, RuntimeError, AttributeError):
+            timeline = media_timeline(None)
         return {
             "available": True,
             "title": str(properties.title or "")[:256] if properties else "",
             "artist": str(properties.artist or "")[:256] if properties else "",
             "playing": int(playback.playback_status) == 4,
+            **timeline,
         }
 
     def foreground_executable(self):

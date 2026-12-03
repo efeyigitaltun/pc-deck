@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from backend import main
 from backend.auth import PairingAuth
@@ -13,6 +14,7 @@ from backend.virtual_display import DisplayOperationResult
 
 
 async def loopback_request(method, path, token=None, origin="http://localhost", payload=None):
+    parsed = urlsplit(path)
     headers = [(b"host", b"127.0.0.1:8000"), (b"origin", origin.encode())]
     if token:
         headers.append((b"authorization", f"Bearer {token}".encode()))
@@ -24,8 +26,8 @@ async def loopback_request(method, path, token=None, origin="http://localhost", 
         ])
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "scheme": "http", "method": method, "path": path, "raw_path": path.encode(),
-        "query_string": b"", "root_path": "", "headers": headers,
+        "scheme": "http", "method": method, "path": parsed.path, "raw_path": parsed.path.encode(),
+        "query_string": parsed.query.encode(), "root_path": "", "headers": headers,
         "server": ("127.0.0.1", 8000), "client": ("127.0.0.1", 43210),
     }
     messages = []

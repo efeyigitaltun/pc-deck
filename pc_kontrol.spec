@@ -15,7 +15,7 @@ frontend_datas = [
     if file_path.is_file()
 ]
 hiddenimports = []
-for package in ("uvicorn", "fastapi", "websockets", "mss", "simplejpeg", "pystray"):
+for package in ("uvicorn", "fastapi", "websockets", "mss", "simplejpeg", "pystray", "psutil"):
     hiddenimports += collect_submodules(package)
 for package in ("pycaw", "comtypes", "winrt"):
     hiddenimports += collect_submodules(package)

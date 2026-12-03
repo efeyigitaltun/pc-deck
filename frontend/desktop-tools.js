@@ -47,6 +47,9 @@
     let failedArtwork = "";
     const volume = $("#desktop-volume");
     const clipText = $("#clipboard-text");
+    $("#media-artwork-image").addEventListener("load", () => {
+      $("#media-artwork-image").animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 400, easing: "ease-out" });
+    });
     $("#media-artwork-image").addEventListener("error", () => {
       failedArtwork = $("#media-artwork-image").src;
       $("#media-artwork-image").hidden = true;
@@ -68,9 +71,9 @@
       $("#desktop-audio-status").textContent = available ? (audio.muted ? "Sessiz" : "PC sesi") : audio?.message || "Ses bağlantısı bekleniyor";
     }
 
-    function renderMedia(media) {
+    function setArtwork(value) {
       const image = $("#media-artwork-image");
-      const artwork = typeof media?.artwork === "string" && media.artwork.length <= 350000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(media.artwork) ? media.artwork : "";
+      const artwork = typeof value === "string" && value.length <= 350000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
       const visibleArtwork = artwork && artwork !== failedArtwork;
       if (!artwork) failedArtwork = "";
       if (visibleArtwork) {
@@ -81,6 +84,12 @@
         image.removeAttribute("src");
       }
       $("#media-artwork").dataset.hasArtwork = String(Boolean(visibleArtwork));
+      $("#media-player-card").style.setProperty("--media-cover", visibleArtwork ? `url("${artwork}")` : "none");
+      $("#media-player-card").dataset.hasArtwork = String(Boolean(visibleArtwork));
+    }
+    function renderMedia(media) {
+      setArtwork(media?.artwork);
+      deps.onMedia?.(media);
       $("#desktop-media-title").textContent = media?.available ? media.title || "Çalan medya yok" : media?.message || "Medya bilgisi bekleniyor";
       $("#desktop-media-artist").textContent = media?.available ? media.artist || "Windows medya oturumu" : "Medya tuşları bağlantı varken kullanılabilir";
       $("#desktop-play-label").textContent = media?.playing ? "Duraklat" : "Oynat";
@@ -347,6 +356,7 @@
     for (const button of document.querySelectorAll("[data-clipboard-operation]")) button.addEventListener("click", () => void clipboardOperation(button.dataset.clipboardOperation));
 
     return {
+      setArtwork,
       start: poll,
       manualPageSelected: () => { manualRevision++; manualAwaitingBaseline = !snapshot; handled = snapshot?.foreground || null; },
       reset: () => {

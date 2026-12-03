@@ -65,6 +65,7 @@ from .virtual_display import (
     VirtualDisplayLifecycle,
     VirtualDisplaySettingsError,
 )
+from .widget_services import WidgetServices
 from .windows_desktop import WindowsDesktop
 
 FRONTEND_DIR = resource_path("frontend")
@@ -591,6 +592,39 @@ def require_desktop_auth(authorization: str | None) -> None:
 
 def private_response(payload) -> JSONResponse:
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+widget_services = WidgetServices()
+
+
+@app.get("/api/widgets/system")
+async def widget_system(authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    return private_response(await asyncio.to_thread(widget_services.system))
+
+
+@app.get("/api/media/artwork")
+async def widget_artwork(title: str = Query(min_length=1, max_length=256), artist: str = Query(min_length=1, max_length=256), authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    return private_response(await asyncio.to_thread(widget_services.artwork, title, artist))
+
+
+@app.get("/api/widgets/cities")
+async def widget_cities(name: str = Query(min_length=2, max_length=80), authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    try:
+        return private_response(await asyncio.to_thread(widget_services.search_cities, name))
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail="Şehir araması kullanılamıyor. İnternet bağlantısını kontrol edin.") from exc
+
+
+@app.get("/api/widgets/weather")
+async def widget_weather(latitude: float = Query(ge=-90, le=90), longitude: float = Query(ge=-180, le=180), authorization: str | None = Header(default=None)):
+    require_desktop_auth(authorization)
+    try:
+        return private_response(await asyncio.to_thread(widget_services.weather, latitude, longitude))
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail="Hava durumu alınamadı. Son kayıt varsa gösteriliyor.") from exc
 
 
 @app.get("/api/desktop/state")

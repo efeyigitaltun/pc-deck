@@ -4167,10 +4167,11 @@ function activateTab(selectedTab) {
 
 document.querySelector("#deck-media-open").addEventListener("click", () => activateTab(document.querySelector("#tab-media")));
 
-const desktopTools = window.PcDeckDesktopTools.create({
+const desktopToolDeps = {
   context: () => ({
     generation: state.profileGeneration, baseUrl: state.pcBaseUrl,
     connected: Boolean(state.appActive && state.socket?.readyState === WebSocket.OPEN),
+    visibleMedia: document.visibilityState === "visible" && !document.querySelector("#panel-media").hidden,
     visibleTools: document.visibilityState === "visible" && (!deckPanel.hidden || !document.querySelector("#panel-media").hidden),
     pages: state.deckPages, activePage: state.activeDeckPage,
     busy: !state.deckLoaded || state.deckEditing || state.deckSaving || Boolean(deckDrag) || Boolean(document.querySelector("dialog[open]")),
@@ -4190,7 +4191,10 @@ const desktopTools = window.PcDeckDesktopTools.create({
   },
   selectPage: (pageId) => selectDeckPage(pageId, true),
   command: sendControlCommand, toast: showToast, openDialog, closeDialog,
-});
+  onMedia: (media) => dashboardWidgets.media(media),
+};
+const desktopTools = window.PcDeckDesktopTools.create(desktopToolDeps);
+const dashboardWidgets = window.PcDeckWidgets.create({ ...desktopToolDeps, artwork: (value) => desktopTools.setArtwork(value) });
 
 async function initialize() {
   state.nativeMode = isNativeApp();
@@ -4202,7 +4206,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=34").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=35").catch(() => {});
   }
 
   const mode = state.connectionMode;

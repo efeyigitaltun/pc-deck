@@ -91,6 +91,7 @@ class SystemController:
         "media.previous",
         "system.lock",
         "system.monitor_off",
+        "system.sleep",
     })
 
     _MEDIA_KEYS: ClassVar[dict[str, int]] = {
@@ -376,6 +377,7 @@ class SystemController:
             },
             "system.lock": self._lock_workstation,
             "system.monitor_off": self._turn_monitor_off,
+            "system.sleep": self._sleep_workstation,
         }
         if not isinstance(action, str) or action not in self.ALLOWED_ACTIONS:
             raise SystemControlError("İzin verilmeyen sistem eylemi.")
@@ -391,6 +393,13 @@ class SystemController:
     def _lock_workstation(self) -> None:
         if not self._windows_api().LockWorkStation():
             raise SystemControlError("Windows ekranı kilitleyemedi.")
+
+    def _sleep_workstation(self) -> None:
+        api = ctypes.WinDLL("PowrProf", use_last_error=True)
+        api.SetSuspendState.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_ubyte]
+        api.SetSuspendState.restype = ctypes.c_ubyte
+        if not api.SetSuspendState(False, False, False):
+            raise SystemControlError("Windows uyku moduna geçemedi.")
 
     def _turn_monitor_off(self) -> None:
         self._windows_api().SendMessageW(

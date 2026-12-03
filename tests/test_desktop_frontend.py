@@ -9,6 +9,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DesktopFrontendTests(unittest.TestCase):
+    def test_widgets_timestamp_behavior_and_offline_assets(self):
+        node = shutil.which("node")
+        if node:
+            result = subprocess.run([node, str(ROOT / "tests/test_widgets.js")], capture_output=True, text=True, timeout=15, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        html = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')
+        sw = (ROOT / 'frontend/sw.js').read_text(encoding='utf-8')
+        for name in ('widgets.js?v=35', 'widgets.css?v=35'):
+            self.assertIn(name, html)
+            self.assertIn(name, sw)
+        for scene in ('forest', 'fireplace', 'campfire'):
+            self.assertTrue((ROOT / f'frontend/assets/scenes/{scene}.svg').is_file())
+            self.assertIn(f'/assets/scenes/{scene}.svg', sw)
+        for widget in ('media','weather','pomodoro','system','clock','quick'):
+            self.assertIn(f'data-widget="{widget}"', html)
+            self.assertIn(f'data-widget-setting="{widget}"', html)
+        manifest = (ROOT / 'mobile/android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
+        for permission in ('VIBRATE','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION'):
+            self.assertIn(f'android.permission.{permission}', manifest)
     def test_media_is_a_separate_dashboard_with_unique_controls(self):
         html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
         media = html.split('id="panel-media"', 1)[1].split('id="panel-touchpad"', 1)[0]
@@ -38,9 +57,9 @@ class DesktopFrontendTests(unittest.TestCase):
         sw = (ROOT / "frontend/sw.js").read_text(encoding="utf-8")
         bridge = (ROOT / "mobile/src/capacitor-bridge.js").read_text(encoding="utf-8")
         native = (ROOT / "mobile/android/app/src/main/java/com/pcdeck/kontrol/PcDeckNativePlugin.java").read_text(encoding="utf-8")
-        self.assertIn('/desktop-tools.js?v=34', html)
-        self.assertIn('/desktop-tools.js?v=34', sw)
-        self.assertLess(html.index('/desktop-tools.js?v=34'), html.index('/app.js?v=34'))
+        self.assertIn('/desktop-tools.js?v=35', html)
+        self.assertIn('/desktop-tools.js?v=35', sw)
+        self.assertLess(html.index('/desktop-tools.js?v=35'), html.index('/app.js?v=35'))
         self.assertIn("PcDeckNative.readClipboard()", bridge)
         self.assertIn("PcDeckNative.writeClipboard(options)", bridge)
         self.assertIn("getPrimaryClip()", native)

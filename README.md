@@ -167,7 +167,16 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ### Deck ikonları, sıralama ve profil yedekleme
 
-#### v34: Medya merkezi, akıllı sayfalar ve pano
+#### v35: Modüler widget ve Stand paneli
+
+- **Medya → Widget’ları yönet** ile Şu An Çalan, Hava Durumu, Pomodoro, CPU/RAM, Saat ve Hızlı Araçlar gruplarını açıp kapatın. Tercihler cihazda saklanır; yatay tam ekranda yalnız seçtiğiniz gruplar görünür. Çok kart seçerseniz içerik kaydırılabilir. Ses kartı medya veya sistem grubu açıkken görünür.
+- **Eksik kapakları çevrimiçi ara** varsayılan kapalıdır. Açınca yalnız yerel kapak eksik olduğunda başlık ve sanatçı iTunes Search'e gönderilir; eşleşen kapak ve iTunes bağlantısı gösterilir. Yanlış/eksik eşleşme veya internet yoksa müzik simgesi kalır. Sonuçlar en fazla 64 öğelik, 10 dakikalık bellek önbelleğindedir; disk geçmişi tutulmaz. API bilgisi: [Apple Search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/).
+- Hava kartında **Şehir seç / değiştir** ile şehir arayın veya **Konumumu kullan** düğmesine basın. Konum izni yalnız bu eylemde istenir; yaklaşık koordinat PC üzerinden Open-Meteo'ya iletilir. Şehir ve son hava cihazda, sunucu yanıtları 20 dakika önbellekte saklanır. Eski/çevrimdışı veri işaretlenir; şehir değişince eski sıcaklık temizlenir. Veriler [Open-Meteo](https://open-meteo.com/en/docs) (CC BY 4.0).
+- Pomodoro odak/kısa mola/uzun mola süreleri **1–120 dakika**, uzun mola döngüsü **1–12** arasında ayarlanabilir. Başlat/duraklat/sıfırla/atla kontrolleri vardır; zaman damgası ve cihaz kaydı yeniden yüklemede süreyi korur. Aşama bitince tek uyarı ve **Molaya geç / Odaklanmaya başla** kartı gösterilir; sonraki aşama otomatik başlamaz. Zil/titreşim kapatılabilir, sistem bildirimi izin düğmesiyle açılır. OS uygulamayı durdurursa bitiş açılışta yakalanır; arka plan OS alarmı kurulmaz.
+- Şömine, kamp ateşi ve yağmurlu orman sahneleri uygulamaya dahil edilen 1920×1080 SVG ve CSS atmosferiyle USB/ağsız çalışır. İsteğe bağlı HTTPS arka plan görseli kullanılabilir; video indirmesi gerekmez. Hareket azaltma tercihine uyulur.
+- CPU/RAM değerleri PC'de psutil'den gelir; kaynaktan çalıştırırken güncel `requirements.txt` kurulmalıdır. Kilitle/uyku/ekran kapat düğmeleri onaydan sonra mevcut yetkili kontrol kanalını kullanır. Yeni HTTP uçları da Bearer cihaz yetkisi ister. Yerel Gradle çalıştırılmaz; `sync:android` APK üretmez.
+
+#### Medya merkezi, akıllı sayfalar ve pano
 
 - Ayrı **Medya** sekmesi saat/tarih, büyük oynatıcı, dairesel ses göstergesi, aktif uygulama ve bağlantı kartlarını bir araya getirir. Deck'teki **Medya ve hızlı araçlar** düğmesi bu sayfayı açar. Dar ekranlarda kartlar alt alta, geniş ekranlarda yan yana yerleşir.
 - Ses kartı Windows'un varsayılan ses çıkışını 0–100 kaydırıcıyla yönetir. Kaydırıcı sessizlik durumunu değiştirmez; **Sessize al / Sesi aç** ayrı düğmedir. Önceki, oynat/duraklat ve sonraki komutları mevcut WebSocket kanalından gönderilir. Parça/sanatçı ve salt okunur süre/ilerleme bilgisi Windows SMTC'ye bilgi veren uygulamalardan gelir; süre bilinmiyorsa **—:—** gösterilir. Kapak görseli Windows medya oturumundan alınır; kaynak görsel sağlamıyorsa müzik simgesi gösterilir. Görseller en fazla 512 piksele küçültülür ve yalnız bellekte tutulur.
@@ -191,7 +200,7 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 - Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
 - En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; ikonlar için `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
 - **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
-- Frontend önbellek sürümü `v34`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+- Frontend önbellek sürümü `v35`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
 
 ### USB bağlantısında ekran yönetimi
 

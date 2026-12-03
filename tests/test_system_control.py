@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from backend.system_control import SystemControlError, SystemController
 
@@ -32,6 +32,15 @@ class FakeUser32:
 
 
 class SystemControllerTests(unittest.TestCase):
+    def test_sleep_uses_fixed_native_api_and_surfaces_failure(self):
+        api = Mock()
+        api.SetSuspendState.return_value = 1
+        with patch('backend.system_control.ctypes.WinDLL', return_value=api, create=True):
+            self.controller.execute('system.sleep')
+            api.SetSuspendState.assert_called_once_with(False, False, False)
+            api.SetSuspendState.return_value = 0
+            with self.assertRaises(SystemControlError):
+                self.controller.execute('system.sleep')
     def setUp(self) -> None:
         self.popen = Mock()
         self.shutdown_run = Mock()
@@ -79,7 +88,7 @@ class SystemControllerTests(unittest.TestCase):
                 "web.youtube", "web.twitch", "web.capcut", "web.whatsapp",
                 "media.volume_up", "media.volume_down", "media.mute",
                 "media.play_pause", "media.next", "media.previous",
-                "system.lock", "system.monitor_off",
+                "system.lock", "system.monitor_off", "system.sleep",
             }),
         )
 

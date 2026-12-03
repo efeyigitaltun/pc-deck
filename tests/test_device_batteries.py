@@ -1,7 +1,12 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from backend.device_batteries import BatteryService, normalize_devices, xinput_devices
+from backend.device_batteries import (
+    BatteryService,
+    connected_devices,
+    normalize_devices,
+    xinput_devices,
+)
 
 
 class BatteryTests(unittest.TestCase):
@@ -29,10 +34,59 @@ class BatteryTests(unittest.TestCase):
               {'id':'three','name':'Headset','percent':101,'connected':None},
               {'id':'off','name':'Old','percent':55,'connected':False}]
         devices=normalize_devices(rows)
-        self.assertEqual(len(devices),2)
+        self.assertEqual(len(devices),1)
         self.assertEqual(devices[0]['percent'],0)
-        self.assertIsNone(devices[1]['percent'])
-        self.assertIsNone(devices[1]['connected'])
+
+    def test_only_explicitly_connected_devices_are_visible(self):
+        devices=normalize_devices([{'id':'on','connected':True}, {'id':'off','connected':False},
+                                   {'id':'unknown','connected':None}, {'id':'boxed','connected':{}},
+                                   {'id':'truthy','connected':1}, {'id':'missing'}])
+        self.assertEqual(len(devices),1)
+
+    def test_connected_bluetooth_headset_uses_audio_child_metadata(self):
+        endpoints=[{'id':'Bluetooth#Bluetooth11:22:33:44:55:66-aa:bb:cc:dd:ee:ff','name':'Brand R50i','connected':True}]
+        nodes=[{'id':r'BTHENUM\DEV_AABBCCDDEEFF\root','name':'Brand R50i','container':'{physical}', 'class':'Bluetooth'},
+               {'id':'audio','name':'Kulaklık (Brand R50i Hands-Free)','container':'physical','class':'AudioEndpoint'},
+               {'id':'battery','container':'physical','percent':74},
+               {'id':'old','name':'Old headphones','container':'old','class':'AudioEndpoint'}]
+        result=normalize_devices(connected_devices(endpoints,nodes))
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]['name'],'Brand R50i')
+        self.assertEqual(result[0]['kind'],'headphones')
+        self.assertEqual(result[0]['percent'],74)
+
+    def test_connected_headset_does_not_require_a_pnp_name_match_or_battery(self):
+        result=normalize_devices(connected_devices([{'id':'Bluetooth#Bluetooth11:22:33:44:55:66-aa:bb:cc:dd:ee:ff','name':'Headphones','connected':True}],[]))
+        self.assertEqual(len(result),1)
+        self.assertIsNone(result[0]['percent'])
+
+    def test_cache_refresh_removes_disconnected_device(self):
+        provider=Mock(side_effect=[[{'id':'one','connected':True}],[]])
+        service=BatteryService(provider=provider,clock=lambda:100)
+        self.assertEqual(len(service.state()['devices']),1)
+        self.assertEqual(service.state(force=True)['devices'],[])
+
+    def test_unplugged_receiver_and_system_controllers_are_not_peripherals(self):
+        nodes=[{'id':r'USB\VID_1111','class':'MEDIA','name':'Wireless audio bridge','connected':True},
+               {'id':r'PCI\controller','class':'System','name':'USB Host Controller','connected':True},
+               {'id':r'USB\VID_2222','class':'Mouse','name':'Mouse receiver','connected':True}]
+        self.assertEqual(connected_devices([],nodes),[])
+
+    def test_connection_cache_expires_after_five_seconds(self):
+        now=[100]
+        provider=Mock(side_effect=[[{'id':'one','connected':True}],[]])
+        service=BatteryService(provider=provider,clock=lambda:now[0])
+        self.assertEqual(len(service.state()['devices']),1)
+        now[0]+=5.1
+        self.assertEqual(service.state()['devices'],[])
+
+    def test_matching_uses_identity_instead_of_shared_product_name(self):
+        endpoints=[{'id':'Bluetooth#11:22:33:44:55:66-aa:bb:cc:dd:ee:ff','name':'Same product','connected':True}]
+        nodes=[{'id':r'BTHENUM\DEV_AABBCCDDEEFF\root','container':'active','percent':20},
+               {'id':r'BTHENUM\DEV_001122334455\root','container':'old','name':'Same product','percent':90}]
+        result=connected_devices(endpoints,nodes)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]['percent'],20)
 
     def test_cache_and_failure_do_not_fabricate_battery(self):
         provider=Mock(return_value=[{'id':'pad','name':'Pad','kind':'gamepad','level':'low','percent':None,'connected':True}])

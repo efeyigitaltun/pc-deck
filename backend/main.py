@@ -602,10 +602,10 @@ battery_service = BatteryService()
 
 
 @app.get('/api/widgets/batteries')
-async def widget_batteries(authorization: str | None = Header(default=None)):
+async def widget_batteries(refresh: bool = False, authorization: str | None = Header(default=None)):
     require_desktop_auth(authorization)
     try:
-        payload = await asyncio.wait_for(asyncio.to_thread(battery_service.state), timeout=2.4)
+        payload = await asyncio.wait_for(asyncio.to_thread(battery_service.state, force=refresh), timeout=2.4)
     except TimeoutError:
         payload = {'available':True, 'loading':True, 'devices':[], 'message':'Windows cihaz bilgileri okunuyor…'}
     return private_response(payload)

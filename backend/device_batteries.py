@@ -5,6 +5,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -14,50 +15,101 @@ import time
 POWERSHELL = r"""
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
-$live=@{}
-try {
- Add-Type -AssemblyName System.Runtime.WindowsRuntime
- $null=[Windows.Devices.Enumeration.DeviceInformation,Windows.Devices.Enumeration,ContentType=WindowsRuntime]
- $null=[Windows.Devices.Enumeration.DeviceInformationCollection,Windows.Devices.Enumeration,ContentType=WindowsRuntime]
- $null=[Windows.Devices.Enumeration.DeviceInformationKind,Windows.Devices.Enumeration,ContentType=WindowsRuntime]
- $null=[Windows.Devices.Bluetooth.BluetoothDevice,Windows.Devices.Bluetooth,ContentType=WindowsRuntime]
- $null=[Windows.Devices.Bluetooth.BluetoothLEDevice,Windows.Devices.Bluetooth,ContentType=WindowsRuntime]
- $selector='('+[Windows.Devices.Bluetooth.BluetoothDevice]::GetDeviceSelectorFromPairingState($true)+') OR ('+[Windows.Devices.Bluetooth.BluetoothLEDevice]::GetDeviceSelectorFromPairingState($true)+')'
- $props=[string[]]@('System.Devices.Aep.IsConnected','System.Devices.Aep.ContainerId','System.Devices.ContainerId','System.Devices.BatteryLife')
- $op=[Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($selector,$props,[Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpoint)
- $method=[System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
- $task=$method.MakeGenericMethod([Windows.Devices.Enumeration.DeviceInformationCollection]).Invoke($null,@($op))
- if($task.Wait(4000)) { foreach($item in $task.Result) { $container=[string]$item.Properties['System.Devices.Aep.ContainerId']; if(!$container) { $container=[string]$item.Properties['System.Devices.ContainerId'] }; $entry=@{connected=$item.Properties['System.Devices.Aep.IsConnected'];percent=$item.Properties['System.Devices.BatteryLife'];name=$item.Name};if($container) { $live[$container]=$entry };if($item.Name) {$live['name:'+$item.Name]=$entry} } } else { $op.Cancel() }
-} catch { }
-$devices=@(Get-PnpDevice -PresentOnly | Where-Object { $_.Class -in @('Mouse','Keyboard','Bluetooth','AudioEndpoint','MEDIA') -or $_.FriendlyName -match 'headset|headphone|gamepad|controller|wireless|kablosuz|kulak' } | Select-Object -First 96)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null=[Windows.Devices.Enumeration.DeviceInformation,Windows.Devices.Enumeration,ContentType=WindowsRuntime]
+$null=[Windows.Devices.Enumeration.DeviceInformationCollection,Windows.Devices.Enumeration,ContentType=WindowsRuntime]
+$null=[Windows.Devices.Enumeration.DeviceInformationKind,Windows.Devices.Enumeration,ContentType=WindowsRuntime]
+$null=[Windows.Devices.Bluetooth.BluetoothDevice,Windows.Devices.Bluetooth,ContentType=WindowsRuntime]
+$null=[Windows.Devices.Bluetooth.BluetoothLEDevice,Windows.Devices.Bluetooth,ContentType=WindowsRuntime]
+$selector='(('+[Windows.Devices.Bluetooth.BluetoothDevice]::GetDeviceSelectorFromPairingState($true)+') OR ('+[Windows.Devices.Bluetooth.BluetoothLEDevice]::GetDeviceSelectorFromPairingState($true)+')) AND System.Devices.Aep.IsConnected:=System.StructuredQueryType.Boolean#True'
+$op=[Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($selector,[string[]]@(),[Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpoint)
+$method=[System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+$task=$method.MakeGenericMethod([Windows.Devices.Enumeration.DeviceInformationCollection]).Invoke($null,@($op))
+if(!$task.Wait(4000)) {$op.Cancel();throw 'Bluetooth bağlantı sorgusu zaman aşımına uğradı.'}
+# Query filtering establishes connection; do not JSON-serialize boxed WinRT properties.
+$endpoints=@($task.Result | ForEach-Object { @{id=$_.Id;name=$_.Name;connected=$true} })
+$devices=@(Get-PnpDevice -PresentOnly | Where-Object { $_.Class -in @('Mouse','Keyboard','Bluetooth','AudioEndpoint','MEDIA','HIDClass') -or ($_.Class -eq 'System' -and $_.InstanceId -match '^BTH' -and $_.FriendlyName -match 'Hands-Free|kulak') } | Select-Object -First 512)
 $properties=@{}
 if($devices.Count) { Get-PnpDeviceProperty -InstanceId $devices.InstanceId -KeyName 'DEVPKEY_Device_ContainerId','DEVPKEY_Device_BusReportedDeviceDesc','{104ea319-6ee2-4701-bd47-8ddbf425bbe5} 2','{49cd1f76-5626-4b17-a4e8-18b4aa1a2213} 10' -ErrorAction SilentlyContinue | ForEach-Object { if(!$properties.ContainsKey($_.InstanceId)) {$properties[$_.InstanceId]=@{}};$properties[$_.InstanceId][$_.KeyName]=$_.Data } }
 $rows=@($devices | ForEach-Object {
- $d=$_; $p=$properties[$d.InstanceId];if(!$p) {$p=@{}}
- $container=[string]$p['DEVPKEY_Device_ContainerId'];$name=$d.FriendlyName
- if(!$name) { $name=[string]$p['DEVPKEY_Device_BusReportedDeviceDesc'] }; if(!$name) { return }
- if($name -match 'Bluetooth.*(Adapter|Radio)|Enumerator|RFCOMM|Hands-Free AG|AVRCP|Microsoft Bluetooth') { return }
- $battery=$p['{104ea319-6ee2-4701-bd47-8ddbf425bbe5} 2']
- if($null -eq $battery) { $battery=$p['{49cd1f76-5626-4b17-a4e8-18b4aa1a2213} 10'] }
- $bluetooth=$d.InstanceId -match '^BTH|^SWD\\MMDEVAPI' -and ($d.Class -eq 'Bluetooth' -or $d.InstanceId -match '^BTH')
- $connected=$null; if(!$bluetooth -and $d.Status -eq 'OK' -and $d.InstanceId -match '^USB\\' -and $name -notmatch 'receiver|dongle|alıcı') { $connected=$true }
- $entry=$live[$container];if(!$entry){$entry=$live['name:'+$name]}
- if($entry) { $connected=$entry.connected;if($entry.name){$name=$entry.name};if($null -eq $battery) {$battery=$entry.percent};$bluetooth=$true }
- $kind='device';if($d.Class -eq 'Mouse' -or $name -match 'mouse|fare') {$kind='mouse'} elseif($d.Class -eq 'Keyboard' -or $name -match 'keyboard|klavye') {$kind='keyboard'} elseif($name -match 'headset|headphone|kulak|earbud') {$kind='headphones'} elseif($name -match 'gamepad|controller|xbox|dualsense|dualshock') {$kind='gamepad'}
- if($kind -eq 'device' -and $null -eq $battery -and $d.Class -ne 'Bluetooth') { return }
- @{id=$d.InstanceId;container=$container;name=$name;kind=$kind;percent=$battery;connected=$connected;connection=$(if($bluetooth){'Bluetooth'}else{'USB / dongle'})}
+ $d=$_;$p=$properties[$d.InstanceId];if(!$p){$p=@{}}
+ $name=$d.FriendlyName;if(!$name){$name=[string]$p['DEVPKEY_Device_BusReportedDeviceDesc']}
+ $battery=$p['{104ea319-6ee2-4701-bd47-8ddbf425bbe5} 2'];if($null -eq $battery){$battery=$p['{49cd1f76-5626-4b17-a4e8-18b4aa1a2213} 10']}
+ # A USB receiver proves only its own presence, not that a wireless peripheral is on.
+ $connected=$d.Status -eq 'OK' -and $d.InstanceId -match '^USB\\' -and $d.Class -in @('Mouse','Keyboard') -and $name -notmatch 'receiver|dongle|alıcı'
+ @{id=$d.InstanceId;name=$name;container=[string]$p['DEVPKEY_Device_ContainerId'];class=$d.Class;percent=$battery;connected=$connected;connection='USB'}
 })
-ConvertTo-Json -InputObject $rows -Compress -Depth 4
+ConvertTo-Json -InputObject @{bluetooth=$endpoints;pnp=$rows} -Compress -Depth 4
 """
+
+
+def device_address(identity):
+    value = str(identity or '')
+    colon = re.findall(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', value, flags=re.IGNORECASE)
+    if colon:
+        return colon[-1].replace(':', '').lower()
+    root = re.search(r'^BTH(?:ENUM|LE)\\DEV_([0-9A-F]{12})(?:\\|$)', value, flags=re.IGNORECASE)
+    return root.group(1).lower() if root else ''
+
+
+def container_key(value):
+    key = str(value or '').strip('{}').lower()
+    return '' if key in ('', '00000000-0000-0000-0000-000000000000', '00000000-0000-0000-ffff-ffffffffffff') else key
+
+
+def device_kind(node):
+    name = str(node.get('name') or '').casefold()
+    category = node.get('class')
+    if category == 'Mouse' or 'mouse' in name or 'fare' in name:
+        return 'mouse'
+    if category == 'Keyboard' or 'keyboard' in name or 'klavye' in name:
+        return 'keyboard'
+    if any(word in name for word in ('headphone', 'headset', 'kulak', 'earbud')):
+        return 'headphones'
+    if any(word in name for word in ('gamepad', 'dualsense', 'dualshock', 'xbox', 'wireless controller')):
+        return 'gamepad'
+    return 'device'
+
+
+def connected_devices(endpoints, nodes):
+    """Anchor Bluetooth rows in a live endpoint, then enrich from its physical container."""
+    nodes = [row for row in nodes[:512] if isinstance(row, dict)]
+    result = []
+    bluetooth_containers = set()
+    for endpoint in endpoints[:128]:
+        if not isinstance(endpoint, dict) or endpoint.get('connected') is not True:
+            continue
+        address = device_address(endpoint.get('id'))
+        roots = [row for row in nodes if address and device_address(row.get('id')) == address]
+        containers = {container_key(row.get('container')) for row in roots} - {''}
+        bluetooth_containers.update(containers)
+        related = roots + [row for row in nodes if container_key(row.get('container')) in containers]
+        priority = {'device':0, 'keyboard':1, 'mouse':2, 'gamepad':3, 'headphones':4}
+        kinds = [device_kind(endpoint)] + [device_kind(row) for row in related if row.get('class') in ('Mouse', 'Keyboard', 'AudioEndpoint', 'MEDIA', 'HIDClass')]
+        kind = max(kinds, key=priority.get)
+        battery = next((row['percent'] for row in related if type(row.get('percent')) in (int, float) and 0 <= row['percent'] <= 100), None)
+        result.append({'id':address or endpoint.get('id'), 'container':min(containers) if containers else '',
+                       'name':endpoint.get('name') or 'Bluetooth cihazı', 'kind':kind, 'connected':True,
+                       'percent':battery, 'connection':'Bluetooth'})
+    # Only directly confirmed USB peripherals; omit unresolved receiver/HID interfaces.
+    for row in nodes:
+        if row.get('connected') is not True or container_key(row.get('container')) in bluetooth_containers:
+            continue
+        if not str(row.get('id') or '').upper().startswith('USB\\') or row.get('class') not in ('Mouse', 'Keyboard'):
+            continue
+        if re.search(r'receiver|dongle|alıcı', str(row.get('name') or ''), re.IGNORECASE):
+            continue
+        result.append({**row, 'kind':device_kind(row), 'connection':'USB'})
+    return result
 
 
 def normalize_devices(rows):
     result = {}
     for row in rows[:128]:
-        if not isinstance(row, dict) or row.get('connected') is False:
+        if not isinstance(row, dict) or row.get('connected') is not True:
             continue
         name = str(row.get('name') or 'Cihaz').strip()[:100]
-        identity = str(row.get('container') or row.get('id') or name)
+        identity = str(container_key(row.get('container')) or row.get('id') or name)
         # The all-zero GUID does not identify a physical device.
         if identity.strip('{}0-') == '':
             identity = str(row.get('id') or name)
@@ -106,8 +158,10 @@ def windows_devices():
                                    capture_output=True, encoding='utf-8', errors='replace', timeout=18,
                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=True)
         raw = json.loads(completed.stdout.lstrip('\ufeff'))
-        rows = raw if isinstance(raw, list) else [raw] if isinstance(raw, dict) else []
-    except (OSError, ValueError, subprocess.SubprocessError):
+        if not isinstance(raw, dict):
+            raise TypeError('Invalid device snapshot')
+        rows = connected_devices(raw.get('bluetooth', []), raw.get('pnp', []))
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         failures += 1
     try:
         pads = xinput_devices()
@@ -130,11 +184,11 @@ class BatteryService:
         self.cached = None
         self.expires = 0
 
-    def state(self):
+    def state(self, force=False):
         if not self.lock.acquire(blocking=False):
             return {'available':True, 'loading':True, 'devices':[], 'message':'Windows cihaz bilgileri okunuyor…'}
         try:
-            if self.cached is not None and self.clock() < self.expires:
+            if not force and self.cached is not None and self.clock() < self.expires:
                 return self.cached
             try:
                 devices = normalize_devices(self.provider())
@@ -142,7 +196,7 @@ class BatteryService:
             except (OSError, ValueError, TypeError):
                 payload = {'available':False, 'devices':[], 'message':'Cihaz pil bilgisi okunamadı. Windows ve destekli sürücüler gerekir.'}
             self.cached = payload
-            self.expires = self.clock()+30
+            self.expires = self.clock()+5
             return payload
         finally:
             self.lock.release()

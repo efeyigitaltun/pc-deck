@@ -32,7 +32,7 @@ class DesktopFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         html = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')
         sw = (ROOT / 'frontend/sw.js').read_text(encoding='utf-8')
-        for name in ('widgets.js?v=39', 'widgets.css?v=39'):
+        for name in ('widgets.js?v=40', 'widgets.css?v=40'):
             self.assertIn(name, html)
             self.assertIn(name, sw)
         for scene in ('forest', 'fireplace', 'campfire'):
@@ -46,7 +46,7 @@ class DesktopFrontendTests(unittest.TestCase):
             self.assertIn(f'data-widget-setting="{widget}"', html)
         self.assertNotIn('id="auto-city-toggle"',html)
         self.assertNotIn('id="online-cover-toggle"',html)
-        self.assertIn('/weather-effects.js?v=39',html)
+        self.assertIn('/weather-effects.js?v=40',html)
         for condition in ('sun','cloud','rain','snow','storm','night','fog'):
             self.assertTrue((ROOT/f'frontend/assets/weather/{condition}.jpg').is_file())
             self.assertIn(f'/assets/weather/{condition}.jpg',sw)
@@ -86,9 +86,9 @@ class DesktopFrontendTests(unittest.TestCase):
         sw = (ROOT / "frontend/sw.js").read_text(encoding="utf-8")
         bridge = (ROOT / "mobile/src/capacitor-bridge.js").read_text(encoding="utf-8")
         native = (ROOT / "mobile/android/app/src/main/java/com/pcdeck/kontrol/PcDeckNativePlugin.java").read_text(encoding="utf-8")
-        self.assertIn('/desktop-tools.js?v=39', html)
-        self.assertIn('/desktop-tools.js?v=39', sw)
-        self.assertLess(html.index('/desktop-tools.js?v=39'), html.index('/app.js?v=39'))
+        self.assertIn('/desktop-tools.js?v=40', html)
+        self.assertIn('/desktop-tools.js?v=40', sw)
+        self.assertLess(html.index('/desktop-tools.js?v=40'), html.index('/app.js?v=40'))
         self.assertIn("PcDeckNative.readClipboard()", bridge)
         self.assertIn("PcDeckNative.writeClipboard(options)", bridge)
         self.assertIn("getPrimaryClip()", native)

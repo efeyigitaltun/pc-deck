@@ -5,13 +5,17 @@
  function status(device){if(Number.isFinite(device.percent))return `${device.percent}%`;return {empty:'Boş',low:'Düşük',medium:'Orta',full:'Dolu',wired:'Kablolu · pil kullanılmıyor'}[device.level]||'Pil bilgisi sunulmuyor';}
  function render(list,data){
   list.replaceChildren();
+  let count=0;
   for(const device of data.devices||[]){
+   if(device.connected!==true)continue;
+   count++;
    const row=document.createElement('div');row.className='battery-device';row.dataset.low=String(device.percent!==null&&device.percent<=20||['empty','low'].includes(device.level));
    const icon=document.createElement('div');icon.className='battery-device-icon';icon.innerHTML=`<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[device.kind]||paths.device}"/></svg>`;
    const copy=document.createElement('div');copy.className='battery-device-copy';const name=document.createElement('strong'),connection=document.createElement('small'),value=document.createElement('span');name.textContent=device.name;connection.textContent=`${device.connection} · ${device.connected===true?'Bağlı':'Bağlantı doğrulanamadı'}`;value.textContent=status(device);copy.append(name,connection,value);
    if(Number.isFinite(device.percent)){const progress=document.createElement('progress');progress.max=100;progress.value=device.percent;progress.setAttribute('aria-label',`${device.name} pil seviyesi`);copy.append(progress);}
    row.append(icon,copy);list.append(row);
   }
+  return count;
  }
  function create({context,request,enabled,list,status:label}){
   let last=0,busy=false,identity='',revision=0;
@@ -19,9 +23,9 @@
   async function refresh(force=false){
    const state=context(),key=`${state.baseUrl}:${state.generation}`;
    if(!state.connected || identity&&identity!==key)reset();
-   if(!state.connected||!state.visibleMedia||!enabled()||busy||!force&&Date.now()-last<30000)return;
+   if(!state.connected||!state.visibleMedia||!enabled()||busy||!force&&Date.now()-last<5000)return;
    busy=true;last=Date.now();identity=key;const current=revision;label.textContent='Cihazlar okunuyor…';
-   try{const data=await request('/api/widgets/batteries',{},state),now=context();if(current!==revision||!now.connected||`${now.baseUrl}:${now.generation}`!==key)return;if(data.loading){last=Date.now()-27000;label.textContent=data.message;return;}render(list,data);label.textContent=data.devices?.length?data.message:data.available?'Destekli bağlı cihaz bulunamadı.':data.message;}
+   try{const data=await request(`/api/widgets/batteries${force?'?refresh=true':''}`,{},state),now=context();if(current!==revision||!now.connected||`${now.baseUrl}:${now.generation}`!==key)return;if(data.loading){last=Date.now()-3000;label.textContent=data.message;return;}const count=render(list,data);label.textContent=count?data.message:data.available?'Bağlı cihaz bulunamadı.':data.message;}
    catch{const now=context();if(current===revision&&now.connected&&`${now.baseUrl}:${now.generation}`===key){list.replaceChildren();label.textContent='Cihazlar okunamadı; yeniden denenecek.';}}
    finally{busy=false;}
   }

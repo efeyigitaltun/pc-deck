@@ -167,6 +167,12 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 
 ### Deck ikonları, sıralama ve profil yedekleme
 
+#### v40: Bağlı cihaz filtresi ve Bluetooth kulaklık düzeltmesi
+
+- Cihaz pilleri yalnız Windows'un bağlantısını doğruladığı cihazları gösterir. Eski eşleşmeler, bağlantısı belirsiz kayıtlar, Bluetooth hizmetleri ve USB host controller kayıtları listelenmez. USB alıcısının takılı olması kablosuz ürünün açık olduğu şeklinde yorumlanmaz.
+- Bluetooth kulaklıklar adlarında “headset” geçmese de bağlı uç nokta kimliği ve aynı fiziksel cihazın ses arayüzleriyle tanınır. Pil yüzdesi, Hands-Free AG dahil aynı cihazın Windows pil özelliği sunan arayüzünden alınır; destek yoksa yüzde uydurulmaz.
+- Bağlantı listesi görünürken 5 saniye arayla kontrol edilir; **Yenile** düğmesi bağlantı önbelleğini atlar. Kopan cihaz yeni sorguda listeden çıkarılır.
+
 #### v39: Doğrudan boyutlandırma, cihaz pilleri ve Android bildirimleri
 
 - **Düzeni değiştir** modunda kartın sağ altındaki ↘ tutamacını çekerek genişlik ve yüksekliği ayarlayın. Tutamaç odaktayken ok tuşları da çalışır; Shift daha büyük adım atar. İptal hareketi eski ölçüye döner, tutamaca çift tıklama varsayılan ölçüyü geri getirir. Ölçüler cihazda saklanır; küçük kartın içeriği gerektiğinde kaydırılır.
@@ -223,7 +229,7 @@ Android ve Windows derlemeleri `.github/workflows/build-apk.yml` üzerinden yür
 - Düzenleme modunda tuşa dokunarak PNG/WebP seçin, önizleyin ve **İkonu kaydet** düğmesine basın. **Varsayılan ikon** seçimi de kaydetmeyle uygulanır. Aynı pencerede silme ve klavyeyle kullanılabilen önceki/sonraki sıralama düğmeleri bulunur.
 - En fazla 4 MB ve 16 megapiksel giriş görseli kabul edilir; istemci görseli oranını koruyarak 128×128 PNG'ye dönüştürür. Sunucu yalnız doğrulanmış, hareketsiz, en fazla 48 KiB PNG kabul eder. İkonlar `deck_config.json` içinde saklanır; ikonlar için `localStorage` kullanılmaz ve bağlı cihazlar aynı Deck'i görür.
 - **Profili dışa aktar** ikonları, tuşları ve sıralamayı JSON olarak yedekler. Android APK, sistemin dosya kaydetme penceresini açar; tarayıcı paylaşma veya indirmeyi kullanır. **Profil içe aktar** mevcut Deck'i onayınızla değiştirir; bozuk veya güvenli olmayan eylemler sunucu tarafından reddedilir. Eşleştirme tokenları dışa aktarılmaz. `.exe` yolları hedef bilgisayarda bulunmalıdır.
-- Frontend önbellek sürümü `v39`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
+- Frontend önbellek sürümü `v40`'dir. Native dosya seçme/kaydetme desteği için güncel kaynaklardan APK derlenmelidir; `sync:android` APK üretmez.
 
 ### USB bağlantısında ekran yönetimi
 

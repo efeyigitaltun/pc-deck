@@ -25,6 +25,10 @@ class DesktopApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(code, 200)
             self.assertEqual(headers[b'cache-control'], b'no-store')
             self.assertEqual(json.loads(body)['devices'], [])
+        with patch.object(main.battery_service, 'state', return_value={'available':True,'devices':[]}) as refresh:
+            code, _, _ = await loopback_request('GET', '/api/widgets/batteries?refresh=true', self.token)
+            self.assertEqual(code, 200)
+            refresh.assert_called_once_with(force=True)
         with patch.object(main.widget_services, 'weather', return_value={'current': {'temperature_2m': 10}}):
             code, headers, body = await loopback_request('GET', endpoints[2], self.token)
             self.assertEqual(code, 200)

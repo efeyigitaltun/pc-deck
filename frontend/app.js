@@ -4206,7 +4206,7 @@ async function initialize() {
   selectTimerMode("normal");
   window.setInterval(renderTimerCountdown, 1000);
   if (!state.nativeMode && "serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=39").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=40").catch(() => {});
   }
 
   const mode = state.connectionMode;
